@@ -1,0 +1,90 @@
+:root {
+  --ink: #10242b;
+  --cream: #fff4e0;
+  --muted: #a9c0c5;
+  --brass: #f2b84b;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+body {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 8px;
+  /* Keeps clear of notches and gesture bars. */
+  padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+    max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  background: var(--ink);
+  color: var(--cream);
+  font-family: ui-rounded, 'Segoe UI', system-ui, sans-serif;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+header,
+footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  max-width: 480px;
+  margin-inline: auto;
+  padding-inline: 8px;
+}
+
+header {
+  min-height: 48px;
+}
+
+h1 {
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+footer {
+  min-height: 24px;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+#stage {
+  position: relative;
+}
+
+#board {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+button {
+  min-height: 48px;
+  padding-inline: 20px;
+  border: 0;
+  border-radius: 24px;
+  background: var(--brass);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+button:focus-visible {
+  outline: 3px solid var(--cream);
+  outline-offset: 2px;
+}

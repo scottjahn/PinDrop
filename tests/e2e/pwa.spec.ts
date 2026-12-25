@@ -1,0 +1,95 @@
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium, expect, test } from '@playwright/test';
+import { preview } from 'vite';
+
+test('opens with the server gone', async ({ page }) => {
+  // A server of its own, so that stopping it cannot disturb other tests.
+  const server = await preview({ preview: { port: 0 }, logLevel: 'silent' });
+  const url = server.resolvedUrls!.local[0]!;
+  try {
+    await page.goto(url);
+    await expect(page.getByRole('status')).toHaveText('Ready to play offline');
+  } finally {
+    await server.close();
+  }
+
+  // Prove the server really is unreachable, otherwise the rest shows nothing.
+  await expect(fetch(url)).rejects.toThrow();
+
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'PinDrop' })).toBeVisible();
+  await expect(page.getByRole('status')).toHaveText('Ready to play offline');
+  const drawn = await page.evaluate(() => {
+    const canvas = document.querySelector('canvas')!;
+    return canvas.getContext('2d')!.getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data[3];
+  });
+  expect(drawn).toBe(255);
+});
+
+test('offers a new version, and switches only when asked', async ({ page }) => {
+  const site = await mkdtemp(join(tmpdir(), 'pindrop-site-'));
+  await cp('dist', site, { recursive: true });
+  const server = await preview({ build: { outDir: site }, preview: { port: 0 }, logLevel: 'silent' });
+  const edit = async (file: string, from: RegExp, to: string): Promise<void> => {
+    const before = await readFile(join(site, file), 'utf8');
+    const after = before.replace(from, to);
+    expect(after, `nothing to change in ${file}`).not.toBe(before);
+    await writeFile(join(site, file), after);
+  };
+
+  try {
+    await page.goto(server.resolvedUrls!.local[0]!);
+    await expect(page.getByRole('status')).toHaveText('Ready to play offline');
+    const update = page.getByRole('button', { name: 'Update' });
+    await expect(update).toBeHidden();
+
+    // Publish a "new version": different page, and a cache list that says so.
+    await edit('index.html', /<h1>PinDrop<\/h1>/, '<h1>PinDrop Two</h1>');
+    await edit('sw.js', /(url:"index\.html",revision:")[^"]+/, '$1new-version');
+
+    await page.reload();
+    await expect(update).toBeVisible();
+    await expect(page.getByRole('heading')).toHaveText('PinDrop');
+
+    await update.click();
+    await expect(page.getByRole('heading')).toHaveText('PinDrop Two');
+    await expect(update).toBeHidden();
+  } finally {
+    await server.close();
+    await rm(site, { recursive: true, force: true });
+  }
+});
+
+test('Chrome accepts it as an installable app', async ({ baseURL }) => {
+  // Chrome refuses to install from a private window, which is what tests normally use.
+  const profile = await mkdtemp(join(tmpdir(), 'pindrop-'));
+  const context = await chromium.launchPersistentContext(profile, { channel: 'chrome' });
+  try {
+    const page = await context.newPage();
+    await page.goto(baseURL!);
+    await expect(page.getByRole('status')).toHaveText('Ready to play offline');
+
+    const devtools = await context.newCDPSession(page);
+    const manifest = await devtools.send('Page.getAppManifest');
+    expect(manifest.errors).toEqual([]);
+    expect(manifest.url).toContain('/PinDrop/');
+    const { installabilityErrors } = await devtools.send('Page.getInstallabilityErrors');
+    expect(installabilityErrors).toEqual([]);
+
+    const icons = (JSON.parse(manifest.data!) as { icons: { src: string; sizes: string }[] }).icons;
+    for (const { src, sizes } of icons) {
+      const actual = await page.evaluate(async (address) => {
+        const image = new Image();
+        image.src = address;
+        await image.decode();
+        return `${image.naturalWidth}x${image.naturalHeight}`;
+      }, new URL(src, manifest.url).href);
+      expect(actual, src).toBe(sizes);
+    }
+  } finally {
+    await context.close();
+    await rm(profile, { recursive: true, force: true });
+  }
+});
