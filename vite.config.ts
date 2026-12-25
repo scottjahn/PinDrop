@@ -1,5 +1,7 @@
+import { fileURLToPath } from 'node:url';
 import { VitePWA } from 'vite-plugin-pwa';
 import { defineConfig } from 'vitest/config';
+import { levelEditor } from './tools/editor/plugin.ts';
 
 export default defineConfig({
   // GitHub Pages serves the game from this folder, so dev and preview use it too.
@@ -16,6 +18,7 @@ export default defineConfig({
     },
   },
   plugins: [
+    levelEditor(fileURLToPath(new URL('src/levels/levels.json', import.meta.url))),
     VitePWA({
       // "prompt" keeps the running version until the player accepts the new one.
       registerType: 'prompt',

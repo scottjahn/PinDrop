@@ -1,4 +1,8 @@
 {
   "categories": { "correctness": "error", "suspicious": "error" },
+  "rules": {
+    // Meant for messages between windows. Here they only go to and from a worker.
+    "unicorn/require-post-message-target-origin": "off"
+  },
   "ignorePatterns": ["dist", "playwright-report", "test-results"]
 }

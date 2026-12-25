@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
+import { checkLevel } from '../../src/levels/checkLevel.ts';
 import { LEVELS } from '../../src/levels/levels.ts';
-import { playEveryOrder } from '../../src/levels/orders.ts';
 import { loadPhysics } from '../../src/sim/simulation.ts';
 import { ringInPlace, tapPin } from './board.ts';
 
@@ -8,8 +8,7 @@ test.beforeAll(loadPhysics);
 
 LEVELS.forEach((level, i) => {
   test(`level ${i + 1} is won by tapping its pins in order`, async ({ page }) => {
-    const wins = playEveryOrder(level).filter(({ outcome }) => outcome === 'won');
-    const { pulled, pullTicks } = wins.reduce((best, win) => (win.pulled.length < best.pulled.length ? win : best));
+    const { pulled, pullTicks } = checkLevel(level).solution!.shortest!;
 
     await page.goto(`./#${i + 1}`);
     await expect.poll(() => ringInPlace(page, level.pins[pulled[0]!]!)).toBe(true);

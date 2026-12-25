@@ -28,11 +28,15 @@ export interface Layout {
 }
 
 export interface Level extends Layout {
+  /** Never changes once players have the level, because saved progress refers to it. */
+  readonly id: string;
   readonly name: string;
   /** One short line shown above the board. */
   readonly hint?: string;
   /** Coloured balls needed in the cup. */
   readonly target: number;
+  /** Set for levels that teach the controls, where every order is meant to win. */
+  readonly cannotLose?: boolean;
 }
 
 /** Half the thickness of walls, cup and pins. */

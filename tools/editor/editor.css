@@ -1,0 +1,159 @@
+:root {
+  color-scheme: dark;
+  --ink: #10242b;
+  --panel: #0b1a1f;
+  --cream: #fff4e0;
+  --muted: #a9c0c5;
+  --brass: #f2b84b;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+body {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr) 320px;
+  height: 100vh;
+  background: var(--ink);
+  color: var(--cream);
+  font: 14px/1.4 'Segoe UI', system-ui, sans-serif;
+}
+
+nav,
+aside {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  overflow-y: auto;
+  background: var(--panel);
+}
+
+h1,
+h2 {
+  font-size: 1rem;
+}
+
+h2 {
+  margin-top: 8px;
+}
+
+#stage {
+  position: relative;
+  margin: 12px;
+}
+
+#stage canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+body[data-mode='play'] #overlay {
+  display: none;
+}
+
+button,
+input {
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid #2f5a66;
+  border-radius: 8px;
+  background: #17343d;
+  color: inherit;
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  border-color: var(--brass);
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+button.main {
+  background: var(--brass);
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+#levels {
+  padding: 0;
+  list-style: none;
+}
+
+#levels button {
+  width: 100%;
+  border-color: transparent;
+  background: none;
+  text-align: left;
+}
+
+#levels [aria-current='true'] {
+  background: #2f5a66;
+}
+
+.fields {
+  display: grid;
+  gap: 6px;
+}
+
+.fields label {
+  display: grid;
+  grid-template-columns: 84px 1fr;
+  align-items: center;
+  gap: 8px;
+}
+
+.fields input {
+  width: 100%;
+}
+
+.fields input[type='checkbox'] {
+  width: 20px;
+}
+
+.fields .point {
+  display: grid;
+  grid-template-columns: 54px 1fr 1fr 32px;
+  align-items: center;
+  gap: 6px;
+}
+
+#report {
+  padding: 10px 12px;
+  border-left: 4px solid var(--muted);
+  border-radius: 4px;
+  background: #17343d;
+}
+
+#report[data-state='good'] {
+  border-color: #7ed08a;
+}
+
+#report[data-state='bad'] {
+  border-color: #ff6b5e;
+}
+
+#message,
+#play-state,
+details {
+  color: var(--muted);
+  white-space: pre-line;
+}

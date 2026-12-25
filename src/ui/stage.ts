@@ -1,7 +1,7 @@
 import { CanvasRenderer } from '../render/canvasRenderer.ts';
 import { FixedClock } from '../render/clock.ts';
 import type { Renderer } from '../render/renderer.ts';
-import { toBoard } from '../render/viewport.ts';
+import { toBoard, type Viewport } from '../render/viewport.ts';
 import type { Simulation } from '../sim/simulation.ts';
 import { find } from './dom.ts';
 import { FrameMeter } from './frameMeter.ts';
@@ -51,6 +51,11 @@ export class Stage {
       );
       this.#draw();
     }).observe(area);
+  }
+
+  /** Where the board is on the canvas. */
+  get view(): Viewport {
+    return this.#renderer.view;
   }
 
   /** Starts on a new simulation, and frees the old one. */

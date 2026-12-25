@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PinDrop level editor</title>
+    <link rel="stylesheet" href="./editor.css" />
+  </head>
+  <body>
+    <nav aria-label="Levels">
+      <h1>Levels</h1>
+      <ol id="levels"></ol>
+      <div class="row">
+        <button id="new" type="button">New</button>
+        <button id="copy-level" type="button">Copy</button>
+        <button id="delete-level" type="button">Delete</button>
+        <button id="earlier" type="button" title="Move this level earlier" aria-label="Move earlier">↑</button>
+        <button id="later" type="button" title="Move this level later" aria-label="Move later">↓</button>
+      </div>
+      <button id="save" type="button" class="main">Save</button>
+      <p id="message" role="status"></p>
+    </nav>
+    <main id="stage">
+      <canvas id="board"></canvas>
+      <canvas id="overlay" aria-label="The level being edited"></canvas>
+    </main>
+    <aside aria-label="Properties">
+      <div class="row">
+        <button id="play" type="button" class="main">Play</button>
+        <button id="play-solution" type="button">Show solution</button>
+      </div>
+      <p id="play-state" role="status"></p>
+      <section id="report" aria-live="polite"></section>
+      <h2>Level</h2>
+      <div id="level-fields" class="fields"></div>
+      <h2>Add</h2>
+      <div class="row">
+        <button id="add-wall" type="button">Wall</button>
+        <button id="add-pin" type="button">Pin</button>
+        <button id="add-pile" type="button">Balls</button>
+        <button id="undo" type="button">Undo</button>
+        <button id="redo" type="button">Redo</button>
+      </div>
+      <h2 id="item-title">Nothing selected</h2>
+      <div id="item-fields" class="fields"></div>
+      <div id="item-buttons" class="row"></div>
+      <details>
+        <summary>Keys</summary>
+        <p>
+          Drag to move, or drag a round point to reshape. Hold Alt for fine steps.<br />
+          Arrows nudge, [ and ] rotate, M mirrors, Ctrl+D copies, Delete removes.<br />
+          Ctrl+Z undoes, Ctrl+Y redoes, Ctrl+S saves, Space plays and stops.
+        </p>
+      </details>
+    </aside>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

@@ -15,7 +15,8 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "icons": "node tools/icons.mjs",
-    "orders": "node tools/list-orders.ts"
+    "levels": "node tools/check-levels.ts",
+    "editor": "vite --open tools/editor/"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",

@@ -27,11 +27,23 @@ export class Round {
   #stillTicks = 0;
   #ticksSincePull = 0;
 
-  constructor(level: Level, tuning: Readonly<Tuning>) {
+  constructor(level: Level, tuning: Readonly<Tuning>, sim: Simulation = new Simulation(level, tuning)) {
     this.level = level;
-    this.sim = new Simulation(level, tuning);
+    this.sim = sim;
   }
 
+  /** An independent copy that carries on exactly as this one would. */
+  fork(): Round {
+    const copy = new Round(this.level, this.sim.tuning, this.sim.fork());
+    copy.outcome = this.outcome;
+    copy.inCup = this.inCup;
+    copy.greyInCup = this.greyInCup;
+    copy.#stillTicks = this.#stillTicks;
+    copy.#ticksSincePull = this.#ticksSincePull;
+    return copy;
+  }
+
+  /** Whether the balls have come to rest, or have had long enough to. */
   get settled(): boolean {
     return this.#stillTicks >= SETTLE_TICKS || this.#ticksSincePull >= PATIENCE_TICKS;
   }
@@ -81,35 +93,4 @@ function isInside(outline: readonly Point[], x: number, y: number): boolean {
     if (y1 > y !== y2 > y && x < ((x2 - x1) * (y - y1)) / (y2 - y1) + x1) inside = !inside;
   });
   return inside;
-}
-
-/** Longer than any round can last, as a guard against a round that never ends. */
-const MAX_TICKS = TICKS_PER_SECOND * 120;
-
-export interface OrderResult {
-  readonly outcome: Outcome;
-  readonly inCup: number;
-  /** The tick of each pull made before the round ended. */
-  readonly pullTicks: readonly number[];
-  readonly ticks: number;
-}
-
-/** Plays a level without a screen, letting the balls settle before each pull. */
-export function playOrder(level: Level, tuning: Readonly<Tuning>, order: readonly number[]): OrderResult {
-  const round = new Round(level, tuning);
-  const pullTicks: number[] = [];
-  try {
-    while (round.outcome === 'playing' && round.sim.tick < MAX_TICKS) {
-      if (round.settled) {
-        // Settled with nothing left to pull: these pins do not finish the level.
-        if (pullTicks.length === order.length) break;
-        round.pull(order[pullTicks.length]!);
-        pullTicks.push(round.sim.tick);
-      }
-      round.step();
-    }
-    return { outcome: round.outcome, inCup: round.inCup, pullTicks, ticks: round.sim.tick };
-  } finally {
-    round.sim.free();
-  }
 }

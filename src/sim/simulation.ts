@@ -59,9 +59,28 @@ export class Simulation {
   readonly #pinBodies: PinBody[];
   readonly #scratch = { x: 0, y: 0 };
 
-  constructor(layout: Layout, tuning: Readonly<Tuning>) {
+  /** Copies `source` as it stands if there is one, and otherwise sets up the layout afresh. */
+  constructor(layout: Layout, tuning: Readonly<Tuning>, source?: Simulation) {
     this.layout = layout;
     this.tuning = tuning;
+    if (source) {
+      const world = RAPIER.World.restoreSnapshot(source.#world.takeSnapshot());
+      this.#world = world;
+      this.#balls = source.#balls.map((ball) => world.getRigidBody(ball.handle));
+      this.#pinBodies = source.#pinBodies.map((pin) => ({
+        ...pin,
+        // A pin that is out has no body left to look up, and nothing uses it again.
+        body: pin.removed ? pin.body : world.getRigidBody(pin.body.handle),
+      }));
+      this.pins = source.pins.map((pin) => ({ ...pin }));
+      this.positions = source.positions.slice();
+      this.previousPositions = source.previousPositions.slice();
+      this.coloured = source.coloured.slice();
+      this.out = source.out.slice();
+      this.tick = source.tick;
+      return;
+    }
+
     this.#world = new RAPIER.World({ x: 0, y: tuning.gravity });
     this.#world.timestep = 1 / TICKS_PER_SECOND;
 
@@ -151,6 +170,11 @@ export class Simulation {
     let hash = 0x811c9dc5;
     for (const byte of bytes) hash = Math.imul(hash ^ byte, 0x01000193);
     return (hash >>> 0).toString(16).padStart(8, '0');
+  }
+
+  /** An independent copy that carries on exactly as this one would. */
+  fork(): Simulation {
+    return new Simulation(this.layout, this.tuning, this);
   }
 
   /** The physics engine's memory is not garbage collected, so call this when done. */

@@ -6,6 +6,8 @@ const PORT = 4173;
 export default defineConfig({
   testDir: 'tests/e2e',
   fullyParallel: true,
+  // Most tests spend their time waiting for balls to settle, so they can share a processor.
+  workers: process.env.CI ? undefined : 8,
   forbidOnly: !!process.env.CI,
   // Levels are played in real time, and GitHub's machines are slower.
   timeout: 45_000,
@@ -18,6 +20,7 @@ export default defineConfig({
   projects: [
     {
       name: 'phone',
+      testIgnore: 'editor.spec.ts',
       use: { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2.625, hasTouch: true, isMobile: true },
     },
     {
@@ -27,7 +30,7 @@ export default defineConfig({
     },
     {
       name: 'desktop',
-      testMatch: 'layout.spec.ts',
+      testMatch: ['layout.spec.ts', 'editor.spec.ts'],
       use: { viewport: { width: 1366, height: 768 } },
     },
   ],
