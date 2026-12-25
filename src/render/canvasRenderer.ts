@@ -1,7 +1,7 @@
 import { BOARD } from '../sim/board.ts';
-import { CUP_RADIUS, type Level, PIN_RADIUS, type Point, WALL_RADIUS } from '../sim/level.ts';
+import { CUP_RADIUS, type Layout, PIN_RADIUS, type Point, WALL_RADIUS } from '../sim/level.ts';
 import type { Pin, Simulation } from '../sim/simulation.ts';
-import type { Renderer } from './renderer.ts';
+import type { Highlight, Renderer } from './renderer.ts';
 import { fitBoard, type Viewport } from './viewport.ts';
 
 const COLOURS = {
@@ -10,6 +10,8 @@ const COLOURS = {
   pin: '#f2b84b',
   pressedPin: '#ffd98a',
   cup: '#fff4e0',
+  grey: '#8fa3a8',
+  mark: '#ffffff',
   balls: ['#ff6b5e', '#57c7e3', '#7ed08a'],
 } as const;
 
@@ -20,7 +22,8 @@ export class CanvasRenderer implements Renderer {
   readonly #ctx: CanvasRenderingContext2D;
   /** Walls and cup, drawn once and copied every frame. */
   readonly #backdrop = document.createElement('canvas');
-  #backdropLevel: Level | undefined;
+  #backdropLayout: Layout | undefined;
+  /** One picture for each colour, then the grey one. */
   #ballPictures: HTMLCanvasElement[] = [];
   #ballRadius = 0;
 
@@ -34,36 +37,57 @@ export class CanvasRenderer implements Renderer {
     canvas.height = this.#backdrop.height = height;
     this.view = fitBoard(width, height);
     // Both were made for the old size.
-    this.#backdropLevel = undefined;
+    this.#backdropLayout = undefined;
     this.#ballRadius = 0;
   }
 
-  draw(sim: Simulation, blend: number, pressedPin: number): void {
+  draw(sim: Simulation, blend: number, highlight: Highlight): void {
     const ctx = this.#ctx;
-    if (this.#backdropLevel !== sim.level) this.#drawBackdrop(sim.level);
+    if (this.#backdropLayout !== sim.layout) this.#drawBackdrop(sim.layout);
     if (this.#ballRadius !== sim.tuning.ballRadius) this.#drawBallPictures(sim.tuning.ballRadius);
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
     ctx.drawImage(this.#backdrop, 0, 0);
-    this.#drawBalls(sim, blend);
+
+    // Balls and pins that leave the board must not show around it.
+    ctx.save();
     this.#useBoardUnits(ctx);
-    sim.pins.forEach((pin, i) => drawPin(ctx, pin, blend, i === pressedPin));
+    ctx.beginPath();
+    ctx.rect(0, 0, BOARD.width, BOARD.height);
+    ctx.clip();
+    sim.pins.forEach((pin, i) => drawPin(ctx, pin, blend, i === highlight.pin));
     ctx.globalAlpha = 1;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    this.#drawBalls(sim, blend);
+    if (highlight.ball !== -1) this.#markBall(sim, highlight.ball);
+    ctx.restore();
   }
 
-  #drawBalls({ positions, previousPositions }: Simulation, blend: number): void {
+  #drawBalls({ positions, previousPositions, coloured, out }: Simulation, blend: number): void {
     const { scale, x: left, y: top } = this.view;
     const half = this.#ballPictures[0]!.width / 2;
     for (let i = 0; i < positions.length; i += 2) {
+      const ball = i / 2;
+      if (out[ball]) continue;
       const x = mix(previousPositions[i]!, positions[i]!, blend);
       const y = mix(previousPositions[i + 1]!, positions[i + 1]!, blend);
-      const picture = this.#ballPictures[(i / 2) % this.#ballPictures.length]!;
+      const picture = this.#ballPictures[coloured[ball] ? ball % COLOURS.balls.length : COLOURS.balls.length]!;
       this.#ctx.drawImage(picture, left + x * scale - half, top + y * scale - half);
     }
   }
 
-  #drawBackdrop(level: Level): void {
+  #markBall({ positions, tuning }: Simulation, ball: number): void {
+    const ctx = this.#ctx;
+    this.#useBoardUnits(ctx);
+    ctx.beginPath();
+    ctx.arc(positions[ball * 2]!, positions[ball * 2 + 1]!, tuning.ballRadius + 0.12, 0, Math.PI * 2);
+    ctx.strokeStyle = COLOURS.mark;
+    ctx.lineWidth = 0.1;
+    ctx.stroke();
+  }
+
+  #drawBackdrop(layout: Layout): void {
     const ctx = context(this.#backdrop);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
@@ -76,16 +100,16 @@ export class CanvasRenderer implements Renderer {
     // Walls may run on past the edge of the board.
     ctx.save();
     ctx.clip();
-    for (const wall of level.walls) line(ctx, wall, COLOURS.wall, WALL_RADIUS);
-    line(ctx, level.cup, COLOURS.cup, CUP_RADIUS);
+    for (const wall of layout.walls) line(ctx, wall, COLOURS.wall, WALL_RADIUS);
+    line(ctx, layout.cup, COLOURS.cup, CUP_RADIUS);
     ctx.restore();
-    this.#backdropLevel = level;
+    this.#backdropLayout = layout;
   }
 
   /** Copying a picture of a ball is much faster than drawing a circle each time. */
   #drawBallPictures(radius: number): void {
     const size = Math.max(2, Math.ceil(radius * 2 * this.view.scale) + 2);
-    this.#ballPictures = COLOURS.balls.map((colour) => {
+    this.#ballPictures = [...COLOURS.balls, COLOURS.grey].map((colour) => {
       const picture = document.createElement('canvas');
       picture.width = picture.height = size;
       const ctx = context(picture);

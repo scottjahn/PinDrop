@@ -3,6 +3,7 @@
   --cream: #fff4e0;
   --muted: #a9c0c5;
   --brass: #f2b84b;
+  --green: #7ed08a;
   color-scheme: dark;
 }
 
@@ -19,8 +20,8 @@ body {
 }
 
 body {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  display: flex;
+  flex-direction: column;
   gap: 8px;
   /* Keeps clear of notches and gesture bars. */
   padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
@@ -50,18 +51,86 @@ header {
 }
 
 h1 {
-  font-size: 1.5rem;
+  font-size: clamp(1.125rem, 6vw, 1.5rem);
+  white-space: nowrap;
   font-weight: 700;
 }
 
 footer {
   min-height: 24px;
+  white-space: nowrap;
   color: var(--muted);
   font-size: 0.875rem;
 }
 
+#count {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 1.25rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+#count.reached {
+  color: var(--green);
+}
+
+#hint {
+  text-align: center;
+  color: var(--cream);
+}
+
 #stage {
   position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+/* Near the top, so that the cup stays in view. */
+#result {
+  position: absolute;
+  top: 8%;
+  left: 50%;
+  translate: -50% 0;
+  display: grid;
+  gap: 12px;
+  justify-items: center;
+  width: min(300px, 90%);
+  padding: 20px;
+  border-radius: 20px;
+  background: var(--cream);
+  color: var(--ink);
+  text-align: center;
+  animation: arrive 0.18s ease-out;
+}
+
+#result button {
+  width: 100%;
+}
+
+#result button:focus-visible {
+  outline-color: var(--ink);
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    scale: 0.92;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #result {
+    animation: none;
+  }
+}
+
+a {
+  color: inherit;
+  padding-block: 12px;
+  margin-block: -12px;
 }
 
 #board {
@@ -84,6 +153,13 @@ button {
   cursor: pointer;
 }
 
+button.round {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  padding: 0;
+}
+
 button:disabled {
   opacity: 0.5;
 }
@@ -94,8 +170,10 @@ input:focus-visible {
   outline-offset: 2px;
 }
 
-/* Element rules above set a display, which would otherwise win over the attribute. */
-[hidden] {
+/* Element rules above set a display, which would otherwise win over these. */
+[hidden],
+body:not([data-screen='game']) [data-on='game'],
+body:not([data-screen='test']) [data-on='test'] {
   display: none !important;
 }
 

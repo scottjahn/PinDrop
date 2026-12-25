@@ -17,7 +17,7 @@ export function startPwa(status: HTMLElement, updateButton: HTMLButtonElement): 
     },
     onRegisterError(error) {
       console.error('Offline play could not be set up', error);
-      status.textContent = 'Offline play unavailable';
+      status.textContent = 'Online only';
     },
   });
 
@@ -28,6 +28,6 @@ export function startPwa(status: HTMLElement, updateButton: HTMLButtonElement): 
 
   // Resolves once every file is cached, on the first visit and on later ones.
   void navigator.serviceWorker?.ready.then(() => {
-    status.textContent = 'Ready to play offline';
+    status.textContent = 'Offline ready';
   });
 }

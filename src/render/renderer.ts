@@ -1,13 +1,17 @@
 import type { Simulation } from '../sim/simulation.ts';
 import type { Viewport } from './viewport.ts';
 
+export interface Highlight {
+  /** The pin under the player's finger, or -1. */
+  readonly pin: number;
+  /** A ball to point out, or -1. */
+  readonly ball: number;
+}
+
 /** Everything the game needs from whatever does the drawing. */
 export interface Renderer {
   readonly view: Viewport;
   resize(width: number, height: number): void;
-  /**
-   * `blend` is how far to draw between the last two ticks, from 0 to 1. `pressedPin` is the pin
-   * under the player's finger, or -1.
-   */
-  draw(sim: Simulation, blend: number, pressedPin: number): void;
+  /** `blend` is how far to draw between the last two ticks, from 0 to 1. */
+  draw(sim: Simulation, blend: number, highlight: Highlight): void;
 }

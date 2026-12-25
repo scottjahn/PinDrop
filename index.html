@@ -9,18 +9,35 @@
     <link rel="icon" type="image/png" href="/icons/icon-192.png" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-180.png" />
   </head>
-  <body>
+  <!-- data-on marks what belongs to one screen only. The current one is in data-screen. -->
+  <body data-screen="loading">
     <header>
-      <h1>PinDrop</h1>
+      <h1 id="title">PinDrop</h1>
+      <p id="count" data-on="game" role="img" aria-label="">
+        <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+          <path d="M3 5l2.5 15h13L21 5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <span id="count-text"></span>
+      </p>
       <div class="buttons">
-        <button id="restart" type="button">Restart</button>
-        <button id="tune" type="button" aria-expanded="false" aria-controls="tuning">Tune</button>
+        <button id="restart" class="round" type="button" aria-label="Restart" title="Restart">
+          <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+            <path d="M5 12a7 7 0 1 0 2.2-5.1M7.5 2.8v4.4h4.4" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+        <button id="tune" type="button" data-on="test" aria-expanded="false" aria-controls="tuning">Tune</button>
       </div>
     </header>
+    <p id="hint" hidden></p>
     <main id="stage">
       <canvas id="board" role="img" aria-label="A board with pins holding balls above a cup"></canvas>
-      <p id="stats"></p>
-      <section id="tuning" aria-label="Tuning" hidden>
+      <section id="result" data-on="game" aria-live="polite" hidden>
+        <h2 id="result-title"></h2>
+        <p id="result-text"></p>
+        <button id="result-button" type="button"></button>
+      </section>
+      <p id="stats" data-on="test"></p>
+      <section id="tuning" data-on="test" aria-label="Tuning" hidden>
         <button id="phone-test" type="button">Run the 10 second phone test</button>
         <p id="test-result" role="status"></p>
       </section>
@@ -28,7 +45,9 @@
     <footer>
       <p id="status" role="status">Loading…</p>
       <button id="update" type="button" hidden>Update</button>
-      <p id="build"></p>
+      <a href="#test" data-on="game">Physics test</a>
+      <a href="#1" data-on="test">Back to the game</a>
+      <p id="build" title="Build"></p>
     </footer>
     <script type="module" src="/src/main.ts"></script>
   </body>

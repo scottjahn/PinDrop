@@ -1,12 +1,18 @@
 import RAPIER from '@dimforge/rapier2d-deterministic-compat';
 import { BOARD } from './board.ts';
-import { CUP_RADIUS, type Level, PIN_RADIUS, type PinSpec, type Point, WALL_RADIUS } from './level.ts';
+import { CUP_RADIUS, type Layout, layOutPile, PIN_RADIUS, type PinSpec, type Point, WALL_RADIUS } from './level.ts';
 import type { Tuning } from './tuning.ts';
 
 export const TICKS_PER_SECOND = 60;
 
 /** Ticks a pin takes to reach full speed, so that it does not jerk the balls. */
 const PIN_RAMP_TICKS = 5;
+
+/** Balls this far outside the board are out of play. */
+const OUT_MARGIN = 1;
+
+/** Balls count as touching when their centres are within this many diameters. */
+const TOUCH = 1.05;
 
 /** Must finish before the first Simulation is made. */
 export async function loadPhysics(): Promise<void> {
@@ -31,17 +37,21 @@ interface PinBody {
 }
 
 /**
- * One level being played. It advances in fixed ticks, and the same level, tuning and pulls
- * always give the same result, on any device. To keep that true, use nothing in here that can
+ * The balls and pins of one level in motion. The rules are in round.ts. It advances in fixed
+ * ticks, and the same layout, tuning and pulls always give the same result, on any device. To keep that true, use nothing in here that can
  * vary: no clocks, no Math.random, no frame times.
  */
 export class Simulation {
-  readonly level: Level;
+  readonly layout: Layout;
   readonly tuning: Readonly<Tuning>;
   readonly pins: readonly Pin[];
   /** Ball centres as x, y, x, y... after the latest tick, and after the one before it. */
   readonly positions: Float32Array;
   readonly previousPositions: Float32Array;
+  /** For each ball, 1 if it has its colour and 0 while it is grey. */
+  readonly coloured: Uint8Array;
+  /** For each ball, 1 once it has left the board. */
+  readonly out: Uint8Array;
   tick = 0;
 
   readonly #world: RAPIER.World;
@@ -49,16 +59,16 @@ export class Simulation {
   readonly #pinBodies: PinBody[];
   readonly #scratch = { x: 0, y: 0 };
 
-  constructor(level: Level, tuning: Readonly<Tuning>) {
-    this.level = level;
+  constructor(layout: Layout, tuning: Readonly<Tuning>) {
+    this.layout = layout;
     this.tuning = tuning;
     this.#world = new RAPIER.World({ x: 0, y: tuning.gravity });
     this.#world.timestep = 1 / TICKS_PER_SECOND;
 
-    for (const wall of level.walls) this.#addLine(wall, WALL_RADIUS);
-    this.#addLine(level.cup, CUP_RADIUS);
+    for (const wall of layout.walls) this.#addLine(wall, WALL_RADIUS);
+    this.#addLine(layout.cup, CUP_RADIUS);
 
-    this.pins = level.pins.map(({ tip, handle }) => {
+    this.pins = layout.pins.map(({ tip, handle }) => {
       const length = distance(tip, handle);
       const direction = [(handle[0] - tip[0]) / length, (handle[1] - tip[1]) / length] as const;
       return { tip, handle, length, direction, pulled: false, travel: 0, previousTravel: 0 };
@@ -72,7 +82,12 @@ export class Simulation {
       return { body, centre, speed: 0, removed: false };
     });
 
-    this.#balls = level.balls.map(([x, y]) => {
+    const balls = layout.piles.flatMap((pile) =>
+      layOutPile(pile, tuning.ballRadius).map((at) => ({ at, coloured: !pile.grey })),
+    );
+    this.coloured = Uint8Array.from(balls, (ball) => (ball.coloured ? 1 : 0));
+    this.out = new Uint8Array(balls.length);
+    this.#balls = balls.map(({ at: [x, y] }) => {
       const body = this.#world.createRigidBody(
         RAPIER.RigidBodyDesc.dynamic().setTranslation(x, y).setCcdEnabled(true),
       );
@@ -80,7 +95,7 @@ export class Simulation {
       return body;
     });
 
-    this.positions = new Float32Array(level.balls.length * 2);
+    this.positions = new Float32Array(balls.length * 2);
     this.#readPositions();
     this.previousPositions = this.positions.slice();
   }
@@ -98,10 +113,24 @@ export class Simulation {
     this.#slidePins();
     this.#world.step();
     this.#readPositions();
+    this.#retireBalls();
+    this.#spreadColour();
     this.tick++;
   }
 
-  /** Balls that have got out of the board, which should never happen on a closed level. */
+  /** The furthest any ball in play moved in the latest tick, in board units. */
+  largestMove(): number {
+    let largest = 0;
+    for (let ball = 0; ball < this.out.length; ball++) {
+      if (this.out[ball]) continue;
+      const x = this.positions[ball * 2]! - this.previousPositions[ball * 2]!;
+      const y = this.positions[ball * 2 + 1]! - this.previousPositions[ball * 2 + 1]!;
+      largest = Math.max(largest, x * x + y * y);
+    }
+    return Math.sqrt(largest);
+  }
+
+  /** Balls that have got out of the board, which should never happen on a closed one. */
   countEscaped(): number {
     let escaped = 0;
     for (let i = 0; i < this.positions.length; i += 2) {
@@ -156,6 +185,39 @@ export class Simulation {
       this.positions[i * 2] = this.#scratch.x;
       this.positions[i * 2 + 1] = this.#scratch.y;
     });
+  }
+
+  #retireBalls(): void {
+    this.#balls.forEach((ball, i) => {
+      if (this.out[i]) return;
+      const x = this.positions[i * 2]!;
+      const y = this.positions[i * 2 + 1]!;
+      if (x > -OUT_MARGIN && x < BOARD.width + OUT_MARGIN && y < BOARD.height + OUT_MARGIN) return;
+      this.out[i] = 1;
+      ball.setEnabled(false);
+    });
+  }
+
+  /**
+   * Colours every grey ball that touches a coloured one. Colour moves one ball further each
+   * tick, so it runs through a pile as a ripple.
+   */
+  #spreadColour(): void {
+    const reach = (this.tuning.ballRadius * 2 * TOUCH) ** 2;
+    const touched: number[] = [];
+    for (let grey = 0; grey < this.coloured.length; grey++) {
+      if (this.coloured[grey] || this.out[grey]) continue;
+      for (let other = 0; other < this.coloured.length; other++) {
+        if (!this.coloured[other] || this.out[other]) continue;
+        const x = this.positions[grey * 2]! - this.positions[other * 2]!;
+        const y = this.positions[grey * 2 + 1]! - this.positions[other * 2 + 1]!;
+        if (x * x + y * y <= reach) {
+          touched.push(grey);
+          break;
+        }
+      }
+    }
+    for (const ball of touched) this.coloured[ball] = 1;
   }
 
   /** Lines are built from rods with round ends, so corners have no gaps or snags. */

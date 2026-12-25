@@ -10,7 +10,7 @@ test('opens with the server gone', async ({ page }) => {
   const url = server.resolvedUrls!.local[0]!;
   try {
     await page.goto(url);
-    await expect(page.getByRole('status')).toHaveText('Ready to play offline');
+    await expect(page.getByRole('status')).toHaveText('Offline ready');
   } finally {
     await server.close();
   }
@@ -19,8 +19,8 @@ test('opens with the server gone', async ({ page }) => {
   await expect(fetch(url)).rejects.toThrow();
 
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'PinDrop' })).toBeVisible();
-  await expect(page.getByRole('status')).toHaveText('Ready to play offline');
+  await expect(page.getByRole('heading', { name: 'Level 1' })).toBeVisible();
+  await expect(page.getByRole('status')).toHaveText('Offline ready');
   const drawn = await page.evaluate(() => {
     const canvas = document.querySelector('canvas')!;
     return canvas.getContext('2d')!.getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data[3];
@@ -41,20 +41,20 @@ test('offers a new version, and switches only when asked', async ({ page }) => {
 
   try {
     await page.goto(server.resolvedUrls!.local[0]!);
-    await expect(page.getByRole('status')).toHaveText('Ready to play offline');
+    await expect(page.getByRole('status')).toHaveText('Offline ready');
     const update = page.getByRole('button', { name: 'Update' });
     await expect(update).toBeHidden();
 
     // Publish a "new version": different page, and a cache list that says so.
-    await edit('index.html', /<h1>PinDrop<\/h1>/, '<h1>PinDrop Two</h1>');
+    await edit('index.html', /<title>PinDrop<\/title>/, '<title>PinDrop Two</title>');
     await edit('sw.js', /(url:"index\.html",revision:")[^"]+/, '$1new-version');
 
     await page.reload();
     await expect(update).toBeVisible();
-    await expect(page.getByRole('heading')).toHaveText('PinDrop');
+    await expect(page).toHaveTitle('PinDrop');
 
     await update.click();
-    await expect(page.getByRole('heading')).toHaveText('PinDrop Two');
+    await expect(page).toHaveTitle('PinDrop Two');
     await expect(update).toBeHidden();
   } finally {
     await server.close();
@@ -69,7 +69,7 @@ test('Chrome accepts it as an installable app', async ({ baseURL }) => {
   try {
     const page = await context.newPage();
     await page.goto(baseURL!);
-    await expect(page.getByRole('status')).toHaveText('Ready to play offline');
+    await expect(page.getByRole('status')).toHaveText('Offline ready');
 
     const devtools = await context.newCDPSession(page);
     const manifest = await devtools.send('Page.getAppManifest');

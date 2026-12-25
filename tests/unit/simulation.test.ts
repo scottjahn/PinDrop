@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { PHONE_TEST, type Pull, pullOnTime } from '../../src/levels/phoneTest.ts';
 import { makeTestBoard } from '../../src/levels/testBoard.ts';
+import type { Layout } from '../../src/sim/level.ts';
 import { loadPhysics, Simulation } from '../../src/sim/simulation.ts';
 import { DEFAULT_TUNING, type Tuning } from '../../src/sim/tuning.ts';
 
@@ -86,6 +87,44 @@ describe('pulling a pin', () => {
     expect(sim.pull(0)).toBe(true);
     expect(sim.pull(0)).toBe(false);
     expect(sim.pull(99)).toBe(false);
+    sim.free();
+  });
+});
+
+describe('colour', () => {
+  /** One coloured ball dropped onto a row of grey ones, all in a box. */
+  const box: Layout = {
+    walls: [[[1, 4], [1, 10], [8, 10], [8, 4]]],
+    cup: [[3, 13], [3.4, 15], [5.6, 15], [6, 13]],
+    pins: [],
+    piles: [
+      { left: 1.2, right: 7.8, floor: 9.8, count: 10, grey: true },
+      { left: 4, right: 5.2, floor: 8, count: 1 },
+    ],
+  };
+
+  it('spreads from ball to ball, one at a time, only by touch', () => {
+    const sim = new Simulation(box, DEFAULT_TUNING);
+    const counts: number[] = [];
+    while (sim.tick < 300) {
+      sim.step();
+      counts.push(sim.coloured.reduce((sum, coloured) => sum + coloured, 0));
+    }
+    // Nothing changes while the coloured ball is still falling.
+    expect(counts[5]).toBe(1);
+    expect(counts.at(-1)).toBeGreaterThan(5);
+    counts.slice(1).forEach((count, i) => expect(count - counts[i]!).toBeLessThanOrEqual(4));
+    sim.free();
+  });
+});
+
+describe('leaving the board', () => {
+  it('takes a ball out of play', () => {
+    const open: Layout = { walls: [], cup: [[1, 13], [1, 15], [2, 15], [2, 13]], pins: [], piles: [{ left: 5, right: 7, floor: 3, count: 3 }] };
+    const sim = new Simulation(open, DEFAULT_TUNING);
+    while (sim.tick < 120) sim.step();
+    expect([...sim.out]).toEqual([1, 1, 1]);
+    expect(sim.largestMove()).toBe(0);
     sim.free();
   });
 });

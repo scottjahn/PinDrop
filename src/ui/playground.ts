@@ -1,121 +1,106 @@
 import { makeTestBoard } from '../levels/testBoard.ts';
 import { PHONE_TEST, pullOnTime } from '../levels/phoneTest.ts';
-import { CanvasRenderer } from '../render/canvasRenderer.ts';
-import { FixedClock } from '../render/clock.ts';
-import { toBoard } from '../render/viewport.ts';
 import { Simulation } from '../sim/simulation.ts';
-import { find } from './dom.ts';
-import { FrameMeter, type FrameReport } from './frameMeter.ts';
-import { PinInput } from './pinInput.ts';
+import { find, showScreen } from './dom.ts';
+import type { FrameReport } from './frameMeter.ts';
+import type { Playable, Stage } from './stage.ts';
 import { buildTuningPanel, DEFAULT_SETTINGS, type TestSettings } from './tuningPanel.ts';
 
-/** The M1 test board: play with the physics, tune it, and measure it on a phone. */
-export function startPlayground(): void {
-  const stage = find('stage', HTMLElement);
-  const canvas = find('board', HTMLCanvasElement);
-  const stats = find('stats', HTMLElement);
-  const panel = find('tuning', HTMLElement);
-  const tune = find('tune', HTMLButtonElement);
-  const runTest = find('phone-test', HTMLButtonElement);
-  const result = find('test-result', HTMLElement);
+/** The physics test board: try the feel, tune it, and measure it on a phone. */
+export class Playground implements Playable {
+  sim!: Simulation;
+  readonly markedBall = -1;
+  readonly #stage: Stage;
+  #settings: Readonly<TestSettings> = DEFAULT_SETTINGS;
+  #testing = false;
 
-  const renderer = new CanvasRenderer(canvas);
-  const meter = new FrameMeter();
-  let settings: Readonly<TestSettings> = DEFAULT_SETTINGS;
-  let clock = new FixedClock();
-  let sim = build(settings);
-  let testing = false;
+  readonly #stats = find('stats', HTMLElement);
+  readonly #panel = find('tuning', HTMLElement);
+  readonly #tune = find('tune', HTMLButtonElement);
+  readonly #runTest = find('phone-test', HTMLButtonElement);
+  readonly #result = find('test-result', HTMLElement);
 
-  const input = new PinInput({
-    canvas,
-    pins: () => (testing ? [] : sim.pins),
-    toBoard: (x, y) => toBoard(renderer.view, x * devicePixelRatio, y * devicePixelRatio),
-    scale: () => renderer.view.scale / devicePixelRatio,
-    pull: (pin) => sim.pull(pin),
-  });
-
-  function restart(next: Readonly<TestSettings>): void {
-    input.release();
-    sim.free();
-    sim = build(next);
-    clock = new FixedClock();
-    meter.take();
+  constructor(stage: Stage) {
+    this.#stage = stage;
+    buildTuningPanel(this.#panel, (settings) => {
+      this.#settings = settings;
+      this.#setTesting(false);
+      this.#restart(settings);
+    });
+    this.#tune.addEventListener('click', () => this.#showPanel(this.#panel.hidden !== false));
+    this.#runTest.addEventListener('click', () => {
+      this.#showPanel(false);
+      // Always the same board, whatever the sliders say, or results could not be compared.
+      this.#restart({ ...DEFAULT_SETTINGS, ballCount: PHONE_TEST.ballCount });
+      this.#setTesting(true);
+    });
+    find('restart', HTMLButtonElement).addEventListener('click', () => {
+      if (document.body.dataset.screen !== 'test') return;
+      if (this.#testing) this.#endTest('Test stopped.');
+      this.#restart(this.#settings);
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (this.#testing && document.hidden) {
+        this.#endTest('Test stopped because the game was in the background. Run it again.');
+      }
+    });
   }
 
-  function endTest(message: string): void {
-    testing = false;
-    runTest.disabled = false;
-    result.textContent = message;
-    showPanel(true);
+  open(): void {
+    showScreen('test');
+    find('title', HTMLElement).textContent = 'Physics';
+    find('hint', HTMLElement).hidden = true;
+    this.#setTesting(false);
+    this.#restart(this.#settings);
   }
 
-  function showPanel(open: boolean): void {
-    panel.hidden = !open;
-    tune.setAttribute('aria-expanded', String(open));
+  get acceptsPulls(): boolean {
+    return !this.#testing;
   }
 
-  function tick(): void {
-    if (testing) pullOnTime(sim, PHONE_TEST.pulls);
-    sim.step();
-    if (testing && sim.tick === PHONE_TEST.ticks) endTest(describe(meter.take(), sim));
+  pull(pin: number): void {
+    this.sim.pull(pin);
   }
 
-  buildTuningPanel(panel, (next) => {
-    settings = next;
-    testing = false;
-    runTest.disabled = false;
-    restart(settings);
-  });
-  tune.addEventListener('click', () => showPanel(panel.hidden !== false));
-  find('restart', HTMLButtonElement).addEventListener('click', () => {
-    if (testing) endTest('Test stopped.');
-    restart(settings);
-  });
-  runTest.addEventListener('click', () => {
-    showPanel(false);
-    runTest.disabled = true;
-    // Always the same board, whatever the sliders say, or results could not be compared.
-    restart({ ...DEFAULT_SETTINGS, ballCount: PHONE_TEST.ballCount });
-    testing = true;
-  });
-  document.addEventListener('visibilitychange', () => {
-    if (testing && document.hidden) endTest('Test stopped because the game was in the background. Run it again.');
-  });
-
-  new ResizeObserver(() => {
-    // Match the screen's real pixels so that edges stay sharp.
-    renderer.resize(
-      Math.max(1, Math.round(stage.clientWidth * devicePixelRatio)),
-      Math.max(1, Math.round(stage.clientHeight * devicePixelRatio)),
-    );
-    renderer.draw(sim, clock.blend, input.pressed);
-  }).observe(stage);
-
-  let last = performance.now();
-  function frame(now: number): void {
-    const elapsed = Math.max(0, now - last);
-    last = now;
-    const start = performance.now();
-    for (let ticks = clock.advance(elapsed); ticks > 0; ticks--) tick();
-    const stepped = performance.now();
-    renderer.draw(sim, clock.blend, input.pressed);
-    meter.add(elapsed, stepped - start, performance.now() - stepped);
-
-    // A test reads the meter itself when it ends.
-    if (!testing && meter.elapsedMs >= 500) {
-      const { fps, physicsMs, drawingMs } = meter.take();
-      stats.textContent = `${fps.toFixed(0)} fps · physics ${physicsMs.toFixed(1)} ms · drawing ${drawingMs.toFixed(1)} ms`;
-    } else if (testing) {
-      stats.textContent = `Testing… ${Math.ceil((PHONE_TEST.ticks - sim.tick) / 60)}`;
+  step(): void {
+    if (this.#testing) pullOnTime(this.sim, PHONE_TEST.pulls);
+    this.sim.step();
+    if (this.#testing && this.sim.tick === PHONE_TEST.ticks) {
+      this.#endTest(describe(this.#stage.meter.take(), this.sim));
     }
-    requestAnimationFrame(frame);
   }
-  requestAnimationFrame(frame);
-}
 
-function build(settings: Readonly<TestSettings>): Simulation {
-  const { ballCount, ...tuning } = settings;
-  return new Simulation(makeTestBoard(ballCount, tuning.ballRadius), tuning);
+  afterFrame(): void {
+    const { meter } = this.#stage;
+    // A test reads the meter itself when it ends.
+    if (this.#testing) {
+      this.#stats.textContent = `Testing… ${Math.ceil((PHONE_TEST.ticks - this.sim.tick) / 60)}`;
+    } else if (meter.elapsedMs >= 500) {
+      const { fps, physicsMs, drawingMs } = meter.take();
+      this.#stats.textContent = `${fps.toFixed(0)} fps · physics ${physicsMs.toFixed(1)} ms · drawing ${drawingMs.toFixed(1)} ms`;
+    }
+  }
+
+  #restart({ ballCount, ...tuning }: Readonly<TestSettings>): void {
+    this.sim = new Simulation(makeTestBoard(ballCount, tuning.ballRadius), tuning);
+    this.#stage.play(this);
+  }
+
+  #setTesting(testing: boolean): void {
+    this.#testing = testing;
+    this.#runTest.disabled = testing;
+  }
+
+  #endTest(message: string): void {
+    this.#setTesting(false);
+    this.#result.textContent = message;
+    this.#showPanel(true);
+  }
+
+  #showPanel(open: boolean): void {
+    this.#panel.hidden = !open;
+    this.#tune.setAttribute('aria-expanded', String(open));
+  }
 }
 
 function describe({ fps, frames, slowFrames, physicsMs, drawingMs }: FrameReport, sim: Simulation): string {
