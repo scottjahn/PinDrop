@@ -1,0 +1,6 @@
+{
+  // The simulation must run without a browser, so it is also checked without browser types.
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "lib": ["ES2022"], "types": [] },
+  "include": ["src/sim", "src/levels"]
+}

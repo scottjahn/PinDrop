@@ -12,13 +12,22 @@
   <body>
     <header>
       <h1>PinDrop</h1>
-      <button id="update" type="button" hidden>Update</button>
+      <div class="buttons">
+        <button id="restart" type="button">Restart</button>
+        <button id="tune" type="button" aria-expanded="false" aria-controls="tuning">Tune</button>
+      </div>
     </header>
     <main id="stage">
       <canvas id="board" role="img" aria-label="A board with pins holding balls above a cup"></canvas>
+      <p id="stats"></p>
+      <section id="tuning" aria-label="Tuning" hidden>
+        <button id="phone-test" type="button">Run the 10 second phone test</button>
+        <p id="test-result" role="status"></p>
+      </section>
     </main>
     <footer>
-      <p id="status" role="status"></p>
+      <p id="status" role="status">Loading…</p>
+      <button id="update" type="button" hidden>Update</button>
       <p id="build"></p>
     </footer>
     <script type="module" src="/src/main.ts"></script>

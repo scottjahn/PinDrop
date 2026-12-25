@@ -7,6 +7,14 @@ export default defineConfig({
   define: {
     BUILD_ID: JSON.stringify(process.env.GITHUB_SHA?.slice(0, 7) ?? 'local'),
   },
+  build: {
+    // The physics engine is most of the download. In a file of its own, it stays cached when the
+    // game around it changes.
+    chunkSizeWarningLimit: 4000,
+    rolldownOptions: {
+      output: { codeSplitting: { groups: [{ name: 'physics', test: /rapier2d/ }] } },
+    },
+  },
   plugins: [
     VitePWA({
       // "prompt" keeps the running version until the player accepts the new one.
@@ -34,6 +42,8 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,png,svg,woff2}'],
         cleanupOutdatedCaches: true,
+        // Files over the limit are left out of offline play, and the physics engine is 3.4 MB.
+        maximumFileSizeToCacheInBytes: 5_000_000,
       },
     }),
   ],

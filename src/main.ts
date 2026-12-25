@@ -1,25 +1,18 @@
 import './style.css';
-import { drawPlaceholder } from './render/placeholder';
-import { fitBoard } from './render/viewport';
-import { startPwa } from './ui/pwa';
+import { loadPhysics } from './sim/simulation.ts';
+import { find } from './ui/dom.ts';
+import { startPlayground } from './ui/playground.ts';
+import { startPwa } from './ui/pwa.ts';
 
-function find<T extends HTMLElement>(id: string, type: new () => T): T {
-  const element = document.getElementById(id);
-  if (!(element instanceof type)) throw new Error(`index.html is missing #${id}`);
-  return element;
-}
-
-const stage = find('stage', HTMLElement);
-const canvas = find('board', HTMLCanvasElement);
-const ctx = canvas.getContext('2d');
-if (!ctx) throw new Error('This browser cannot draw the game');
-
-new ResizeObserver(() => {
-  // Match the screen's real pixels so that edges stay sharp.
-  canvas.width = Math.round(stage.clientWidth * devicePixelRatio);
-  canvas.height = Math.round(stage.clientHeight * devicePixelRatio);
-  drawPlaceholder(ctx, fitBoard(canvas.width, canvas.height));
-}).observe(stage);
-
+const status = find('status', HTMLElement);
 find('build', HTMLElement).textContent = `Build ${BUILD_ID}`;
-startPwa(find('status', HTMLElement), find('update', HTMLButtonElement));
+
+try {
+  await loadPhysics();
+  startPlayground();
+  status.textContent = '';
+  startPwa(status, find('update', HTMLButtonElement));
+} catch (error) {
+  console.error(error);
+  status.textContent = 'The game could not start. Please update your browser.';
+}

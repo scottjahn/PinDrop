@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { fitBoard } from '../../src/render/viewport';
-import { BOARD } from '../../src/sim/board';
+import { fitBoard, toBoard } from '../../src/render/viewport.ts';
+import { BOARD } from '../../src/sim/board.ts';
 
 describe('fitBoard', () => {
   it.each([
@@ -18,5 +18,13 @@ describe('fitBoard', () => {
     expect(width - right).toBeCloseTo(x);
     expect(height - bottom).toBeCloseTo(y);
     expect(Math.min(x, y)).toBeCloseTo(0);
+  });
+});
+
+describe('toBoard', () => {
+  it('finds the spot on the board under a canvas pixel', () => {
+    const view = fitBoard(1000, 1600);
+    expect(toBoard(view, 50, 0)).toEqual([0, 0]);
+    expect(toBoard(view, 950, 1600)).toEqual([BOARD.width, BOARD.height]);
   });
 });
