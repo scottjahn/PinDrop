@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
 import { createServer, type ViteDevServer } from 'vite';
+import { LEVELS } from '../../src/levels/levels.ts';
 import { readLevels } from '../../src/levels/levelFile.ts';
 import { levelEditor } from '../../tools/editor/plugin.ts';
 import { onScreen } from './board.ts';
@@ -43,6 +44,11 @@ async function drag(page: Page, from: [number, number], to: [number, number]): P
   await page.mouse.up();
 }
 
+async function clickBoard(page: Page, at: [number, number]): Promise<void> {
+  const spot = await onScreen(page, at);
+  await page.mouse.click(spot.x, spot.y);
+}
+
 test('a new level can be made, checked, played and saved', async ({ page }) => {
   const problems: string[] = [];
   page.on('pageerror', (error) => problems.push(error.message));
@@ -66,6 +72,7 @@ test('a new level can be made, checked, played and saved', async ({ page }) => {
   await expect(report).toHaveAttribute('data-state', 'good');
 
   // Ask for more balls than there are, and it must say that it cannot be won.
+  await clickBoard(page, [4.5, 15.4]);
   await page.getByLabel('Target').fill('99');
   await expect(report).toHaveText('It cannot be won');
   await expect(report).toHaveAttribute('data-state', 'bad');
@@ -79,10 +86,28 @@ test('a new level can be made, checked, played and saved', async ({ page }) => {
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.locator('#message')).toContainText('Saved');
   const saved = readLevels(await readFile(file, 'utf8'));
-  expect(saved).toHaveLength(11);
-  expect(saved[1]).toMatchObject({ id: 'made-by-a-test', name: 'Made by a test', target: 26 });
+  expect(saved).toHaveLength(LEVELS.length + 1);
+  expect(saved[1]).toMatchObject({ id: 'made-by-a-test', name: 'Made by a test', cups: [{ target: 26 }] });
   expect(saved[1]!.pins[1]).toEqual({ tip: [6.3, 8.6], handle: [1.4, 8.6] });
   expect(problems).toEqual([]);
+});
+
+test('bombs, lava and a second cup can be added', async ({ page }) => {
+  const report = page.locator('#report');
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await page.getByRole('button', { name: 'Lava' }).click();
+  await expect(page.locator('#item-title')).toHaveText('Lava 1');
+  await page.getByRole('button', { name: 'Bomb' }).click();
+  await expect(page.locator('#item-title')).toHaveText('Bomb 1');
+  await page.getByRole('button', { name: 'Second cup' }).click();
+  await expect(page.locator('#item-title')).toHaveText('Cup 2');
+  await expect(page.getByLabel('Takes')).toHaveValue('blue');
+  await expect(report).toContainText('Pile 1 needs a colour');
+
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('#message')).toContainText('Saved');
+  const saved = readLevels(await readFile(file, 'utf8'))[1]!;
+  expect([saved.lava?.length, saved.bombs?.length, saved.cups.length]).toEqual([1, 1, 2]);
 });
 
 test('saving never overwrites changes made outside the editor', async ({ page }) => {

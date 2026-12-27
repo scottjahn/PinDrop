@@ -58,8 +58,8 @@ export class Playground implements Playable {
     return !this.#testing;
   }
 
-  pull(pin: number): void {
-    this.sim.pull(pin);
+  pull(pin: number): boolean {
+    return this.sim.pull(pin);
   }
 
   step(): void {

@@ -4,16 +4,23 @@ import { DEFAULT_TUNING } from '../sim/tuning.ts';
 import { find, showScreen } from './dom.ts';
 import type { Playable, Stage } from './stage.ts';
 
+const REASONS = {
+  playing: '',
+  grey: 'A grey ball got into the cup before it was coloured.',
+  wrong: 'A ball got into the cup of the other colour.',
+  short: 'Too few balls are left to fill the cup.',
+};
+
 /** The game itself: one level at a time, with the count, the hint and the result. */
 export class Game implements Playable {
   readonly #stage: Stage;
   #level = 0;
   #round!: Round;
-  #shownCount = -1;
+  #counters: HTMLElement[] = [];
 
   readonly #title = find('title', HTMLElement);
-  readonly #count = find('count', HTMLElement);
-  readonly #countText = find('count-text', HTMLElement);
+  readonly #counts = find('counts', HTMLElement);
+  readonly #counterTemplate = find('counter', HTMLTemplateElement);
   readonly #hint = find('hint', HTMLElement);
   readonly #result = find('result', HTMLElement);
   readonly #resultTitle = find('result-title', HTMLElement);
@@ -35,7 +42,6 @@ export class Game implements Playable {
     this.#level = index;
     const level = LEVELS[index]!;
     this.#round = new Round(level, DEFAULT_TUNING);
-    this.#shownCount = -1;
 
     showScreen('game');
     // Keeps the place when the page is reloaded.
@@ -45,7 +51,14 @@ export class Game implements Playable {
     this.#hint.hidden = !level.hint;
     this.#result.hidden = true;
     this.#stage.play(this);
-    this.#showCount();
+    this.#counters = level.cups.map(({ colour }) => {
+      const copy = this.#counterTemplate.content.cloneNode(true) as DocumentFragment;
+      const counter = copy.firstElementChild as HTMLElement;
+      if (colour) counter.dataset.colour = colour;
+      return counter;
+    });
+    this.#counts.replaceChildren(...this.#counters);
+    this.#showCounts();
   }
 
   get sim(): Round['sim'] {
@@ -57,33 +70,37 @@ export class Game implements Playable {
   }
 
   get markedBall(): number {
-    return this.#round.greyInCup;
+    return this.#round.culprit;
   }
 
   step(): void {
     this.#round.step();
   }
 
-  pull(pin: number): void {
-    this.#round.pull(pin);
+  pull(pin: number): boolean {
+    return this.#round.pull(pin);
   }
 
   afterFrame(): void {
-    this.#showCount();
+    this.#showCounts();
     if (this.#round.outcome !== 'playing' && this.#result.hidden) this.#showResult();
   }
 
-  #showCount(): void {
-    const { inCup, level } = this.#round;
-    if (inCup === this.#shownCount) return;
-    this.#shownCount = inCup;
-    this.#countText.textContent = `${inCup} / ${level.target}`;
-    this.#count.setAttribute('aria-label', `${inCup} of ${level.target} balls in the cup`);
-    this.#count.classList.toggle('reached', inCup >= level.target);
+  #showCounts(): void {
+    const { inCups, level } = this.#round;
+    level.cups.forEach(({ target, colour }, i) => {
+      const counter = this.#counters[i]!;
+      const text = counter.querySelector('span')!;
+      const count = `${inCups[i]} / ${target}`;
+      if (text.textContent === count) return;
+      text.textContent = count;
+      counter.setAttribute('aria-label', `${inCups[i]} of ${target} balls in the ${colour ? `${colour} ` : ''}cup`);
+      counter.classList.toggle('reached', inCups[i]! >= target);
+    });
   }
 
   #showResult(): void {
-    const { outcome, level } = this.#round;
+    const { outcome } = this.#round;
     const last = this.#level === LEVELS.length - 1;
     if (outcome === 'won') {
       this.#resultTitle.textContent = last ? 'You finished them all!' : 'You did it!';
@@ -91,10 +108,7 @@ export class Game implements Playable {
       this.#resultButton.textContent = last ? 'Play from the start' : 'Next level';
     } else {
       this.#resultTitle.textContent = 'Not this time';
-      this.#resultText.textContent =
-        outcome === 'grey'
-          ? 'A grey ball got into the cup before it was coloured.'
-          : `Not enough balls left to fill the cup to ${level.target}.`;
+      this.#resultText.textContent = REASONS[outcome];
       this.#resultButton.textContent = 'Try again';
     }
     this.#result.hidden = false;

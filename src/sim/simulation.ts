@@ -1,6 +1,10 @@
 import RAPIER from '@dimforge/rapier2d-deterministic-compat';
 import { BOARD } from './board.ts';
-import { CUP_RADIUS, type Layout, layOutPile, PIN_RADIUS, type PinSpec, type Point, WALL_RADIUS } from './level.ts';
+import { distance, gapBetweenLines, gapToPath } from './geometry.ts';
+import {
+  BLAST_RADIUS, BOMB_RADIUS, CUP_RADIUS, LAVA_RADIUS, type Layout, layOutPile, type Pile, PIN_RADIUS, type PinSpec,
+  type Point, RING_RADIUS, WALL_RADIUS,
+} from './level.ts';
 import type { Tuning } from './tuning.ts';
 
 export const TICKS_PER_SECOND = 60;
@@ -8,11 +12,14 @@ export const TICKS_PER_SECOND = 60;
 /** Ticks a pin takes to reach full speed, so that it does not jerk the balls. */
 const PIN_RAMP_TICKS = 5;
 
-/** Balls this far outside the board are out of play. */
+/** Pieces this far outside the board are out of play. */
 const OUT_MARGIN = 1;
 
-/** Balls count as touching when their centres are within this many diameters. */
+/** Pieces count as touching when they are this much of their size apart, or less. */
 const TOUCH = 1.05;
+
+/** What a piece is. Balls come first in every list, and bombs after them. */
+export const PIECE = { grey: 0, mixed: 1, red: 2, blue: 3, bomb: 4 } as const;
 
 /** Must finish before the first Simulation is made. */
 export async function loadPhysics(): Promise<void> {
@@ -29,6 +36,13 @@ export interface Pin extends PinSpec {
   previousTravel: number;
 }
 
+/** Something to show on the board, where and when it happened. */
+export interface Effect {
+  readonly kind: 'blast' | 'burn';
+  readonly at: Point;
+  readonly tick: number;
+}
+
 interface PinBody {
   readonly body: RAPIER.RigidBody;
   readonly centre: Point;
@@ -37,25 +51,26 @@ interface PinBody {
 }
 
 /**
- * The balls and pins of one level in motion. The rules are in round.ts. It advances in fixed
- * ticks, and the same layout, tuning and pulls always give the same result, on any device. To keep that true, use nothing in here that can
- * vary: no clocks, no Math.random, no frame times.
+ * The balls, bombs and pins of one level in motion. The rules are in round.ts. It advances in
+ * fixed ticks, and the same layout, tuning and pulls always give the same result, on any device.
+ * To keep that true, use nothing in here that can vary: no clocks, no Math.random, no frame times.
  */
 export class Simulation {
   readonly layout: Layout;
   readonly tuning: Readonly<Tuning>;
   readonly pins: readonly Pin[];
-  /** Ball centres as x, y, x, y... after the latest tick, and after the one before it. */
+  /** Where each piece is, as x, y, x, y... after the latest tick, and after the one before it. */
   readonly positions: Float32Array;
   readonly previousPositions: Float32Array;
-  /** For each ball, 1 if it has its colour and 0 while it is grey. */
-  readonly coloured: Uint8Array;
-  /** For each ball, 1 once it has left the board. */
+  /** What each piece is, as a PIECE. Grey balls change when they take on a colour. */
+  readonly pieces: Uint8Array;
+  /** For each piece, 1 once it has left the board or been destroyed. */
   readonly out: Uint8Array;
+  readonly effects: Effect[] = [];
   tick = 0;
 
   readonly #world: RAPIER.World;
-  readonly #balls: RAPIER.RigidBody[];
+  readonly #bodies: RAPIER.RigidBody[];
   readonly #pinBodies: PinBody[];
   readonly #scratch = { x: 0, y: 0 };
 
@@ -66,7 +81,7 @@ export class Simulation {
     if (source) {
       const world = RAPIER.World.restoreSnapshot(source.#world.takeSnapshot());
       this.#world = world;
-      this.#balls = source.#balls.map((ball) => world.getRigidBody(ball.handle));
+      this.#bodies = source.#bodies.map((body) => world.getRigidBody(body.handle));
       this.#pinBodies = source.#pinBodies.map((pin) => ({
         ...pin,
         // A pin that is out has no body left to look up, and nothing uses it again.
@@ -75,8 +90,9 @@ export class Simulation {
       this.pins = source.pins.map((pin) => ({ ...pin }));
       this.positions = source.positions.slice();
       this.previousPositions = source.previousPositions.slice();
-      this.coloured = source.coloured.slice();
+      this.pieces = source.pieces.slice();
       this.out = source.out.slice();
+      this.effects.push(...source.effects);
       this.tick = source.tick;
       return;
     }
@@ -85,7 +101,7 @@ export class Simulation {
     this.#world.timestep = 1 / TICKS_PER_SECOND;
 
     for (const wall of layout.walls) this.#addLine(wall, WALL_RADIUS);
-    this.#addLine(layout.cup, CUP_RADIUS);
+    for (const { outline } of layout.cups) this.#addLine(outline, CUP_RADIUS);
 
     this.pins = layout.pins.map(({ tip, handle }) => {
       const length = distance(tip, handle);
@@ -101,28 +117,48 @@ export class Simulation {
       return { body, centre, speed: 0, removed: false };
     });
 
-    const balls = layout.piles.flatMap((pile) =>
-      layOutPile(pile, tuning.ballRadius).map((at) => ({ at, coloured: !pile.grey })),
-    );
-    this.coloured = Uint8Array.from(balls, (ball) => (ball.coloured ? 1 : 0));
-    this.out = new Uint8Array(balls.length);
-    this.#balls = balls.map(({ at: [x, y] }) => {
+    const pieces = [
+      ...layout.piles.flatMap((pile) =>
+        layOutPile(pile, tuning.ballRadius).map((at) => ({ at, piece: pieceOf(pile), radius: tuning.ballRadius })),
+      ),
+      ...(layout.bombs ?? []).map((at) => ({ at, piece: PIECE.bomb, radius: BOMB_RADIUS })),
+    ];
+    this.pieces = Uint8Array.from(pieces, ({ piece }) => piece);
+    this.out = new Uint8Array(pieces.length);
+    this.#bodies = pieces.map(({ at: [x, y], radius }) => {
       const body = this.#world.createRigidBody(
         RAPIER.RigidBodyDesc.dynamic().setTranslation(x, y).setCcdEnabled(true),
       );
-      this.#world.createCollider(this.#surface(RAPIER.ColliderDesc.ball(tuning.ballRadius)), body);
+      this.#world.createCollider(this.#surface(RAPIER.ColliderDesc.ball(radius)), body);
       return body;
     });
 
-    this.positions = new Float32Array(balls.length * 2);
+    this.positions = new Float32Array(pieces.length * 2);
     this.#readPositions();
     this.previousPositions = this.positions.slice();
   }
 
-  /** Starts a pin sliding out. Returns false if it was already pulled. */
+  /** The pin that stops another from sliding out, because its ring would hit it. -1 if none does. */
+  blockerOf(index: number): number {
+    const pin = this.pins[index];
+    if (!pin || pin.pulled) return -1;
+    const { handle, direction, length } = pin;
+    const end: Point = [handle[0] + direction[0] * length, handle[1] + direction[1] * length];
+    return this.pins.findIndex(
+      (other, i) =>
+        i !== index && !other.pulled && gapBetweenLines(handle, end, other.tip, other.handle) < RING_RADIUS + PIN_RADIUS,
+    );
+  }
+
+  canPull(index: number): boolean {
+    const pin = this.pins[index];
+    return pin !== undefined && !pin.pulled && this.blockerOf(index) === -1;
+  }
+
+  /** Starts a pin sliding out. Returns false if it is already out, or blocked. */
   pull(index: number): boolean {
     const pin = this.pins[index];
-    if (!pin || pin.pulled) return false;
+    if (!pin || !this.canPull(index)) return false;
     pin.pulled = true;
     return true;
   }
@@ -132,18 +168,20 @@ export class Simulation {
     this.#slidePins();
     this.#world.step();
     this.#readPositions();
-    this.#retireBalls();
-    this.#spreadColour();
     this.tick++;
+    this.#removeStrays();
+    this.#burn();
+    this.#explode();
+    this.#spreadColour();
   }
 
-  /** The furthest any ball in play moved in the latest tick, in board units. */
+  /** The furthest any piece in play moved in the latest tick, in board units. */
   largestMove(): number {
     let largest = 0;
-    for (let ball = 0; ball < this.out.length; ball++) {
-      if (this.out[ball]) continue;
-      const x = this.positions[ball * 2]! - this.previousPositions[ball * 2]!;
-      const y = this.positions[ball * 2 + 1]! - this.previousPositions[ball * 2 + 1]!;
+    for (let i = 0; i < this.out.length; i++) {
+      if (this.out[i]) continue;
+      const x = this.positions[i * 2]! - this.previousPositions[i * 2]!;
+      const y = this.positions[i * 2 + 1]! - this.previousPositions[i * 2 + 1]!;
       largest = Math.max(largest, x * x + y * y);
     }
     return Math.sqrt(largest);
@@ -161,7 +199,7 @@ export class Simulation {
   }
 
   countMoving(): number {
-    return this.#balls.reduce((count, ball) => count + (ball.isSleeping() ? 0 : 1), 0);
+    return this.#bodies.reduce((count, body) => count + (body.isSleeping() ? 0 : 1), 0);
   }
 
   /** A short code for the exact position of every ball. Equal codes mean an identical game. */
@@ -204,44 +242,100 @@ export class Simulation {
   }
 
   #readPositions(): void {
-    this.#balls.forEach((ball, i) => {
-      ball.translation(this.#scratch);
+    this.#bodies.forEach((body, i) => {
+      body.translation(this.#scratch);
       this.positions[i * 2] = this.#scratch.x;
       this.positions[i * 2 + 1] = this.#scratch.y;
     });
   }
 
-  #retireBalls(): void {
-    this.#balls.forEach((ball, i) => {
-      if (this.out[i]) return;
-      const x = this.positions[i * 2]!;
-      const y = this.positions[i * 2 + 1]!;
-      if (x > -OUT_MARGIN && x < BOARD.width + OUT_MARGIN && y < BOARD.height + OUT_MARGIN) return;
-      this.out[i] = 1;
-      ball.setEnabled(false);
+  #at(piece: number): Point {
+    return [this.positions[piece * 2]!, this.positions[piece * 2 + 1]!];
+  }
+
+  #remove(piece: number): void {
+    this.out[piece] = 1;
+    this.#bodies[piece]!.setEnabled(false);
+  }
+
+  #removeStrays(): void {
+    for (let i = 0; i < this.out.length; i++) {
+      if (this.out[i]) continue;
+      const [x, y] = this.#at(i);
+      const near = x > -OUT_MARGIN && x < BOARD.width + OUT_MARGIN && y < BOARD.height + OUT_MARGIN;
+      if (!near) this.#remove(i);
+    }
+  }
+
+  /** Lava has no body to bounce off: whatever reaches it is gone. */
+  #burn(): void {
+    if (!this.layout.lava?.length) return;
+    for (let i = 0; i < this.out.length; i++) {
+      // Bombs go off instead. See #explode.
+      if (this.out[i] || this.pieces[i] === PIECE.bomb || !this.#touchesLava(i, this.tuning.ballRadius)) continue;
+      this.effects.push({ kind: 'burn', at: this.#at(i), tick: this.tick });
+      this.#remove(i);
+    }
+  }
+
+  #touchesLava(piece: number, radius: number): boolean {
+    const at = this.#at(piece);
+    return (this.layout.lava ?? []).some((path) => gapToPath(at, path) <= radius + LAVA_RADIUS);
+  }
+
+  /** Sets off every bomb that is touched, and every bomb caught in a blast. */
+  #explode(): void {
+    const reach = (this.tuning.ballRadius + BOMB_RADIUS) * TOUCH;
+    const lit: number[] = [];
+    this.pieces.forEach((piece, bomb) => {
+      if (piece !== PIECE.bomb || this.out[bomb]) return;
+      if (this.#touchesLava(bomb, BOMB_RADIUS) || this.#nearBomb(bomb, reach).some((i) => this.pieces[i] !== PIECE.bomb)) {
+        lit.push(bomb);
+      }
     });
+    for (const bomb of lit) {
+      if (this.out[bomb]) continue;
+      this.effects.push({ kind: 'blast', at: this.#at(bomb), tick: this.tick });
+      this.#remove(bomb);
+      for (const caught of this.#nearBomb(bomb, BLAST_RADIUS)) {
+        // `lit` grows as it is worked through, so blasts can set off a chain.
+        if (this.pieces[caught] === PIECE.bomb) lit.push(caught);
+        else this.#remove(caught);
+      }
+    }
+  }
+
+  /** The pieces in play within `reach` of a bomb. */
+  #nearBomb(bomb: number, reach: number): number[] {
+    const at = this.#at(bomb);
+    const near: number[] = [];
+    for (let i = 0; i < this.out.length; i++) {
+      if (i !== bomb && !this.out[i] && distance(at, this.#at(i)) <= reach) near.push(i);
+    }
+    return near;
   }
 
   /**
-   * Colours every grey ball that touches a coloured one. Colour moves one ball further each
-   * tick, so it runs through a pile as a ripple.
+   * Gives every grey ball that touches a coloured one its colour. Colour moves one ball further
+   * each tick, so it runs through a pile as a ripple.
    */
   #spreadColour(): void {
     const reach = (this.tuning.ballRadius * 2 * TOUCH) ** 2;
-    const touched: number[] = [];
-    for (let grey = 0; grey < this.coloured.length; grey++) {
-      if (this.coloured[grey] || this.out[grey]) continue;
-      for (let other = 0; other < this.coloured.length; other++) {
-        if (!this.coloured[other] || this.out[other]) continue;
+    const touched: [ball: number, piece: number][] = [];
+    for (let grey = 0; grey < this.pieces.length; grey++) {
+      if (this.pieces[grey] !== PIECE.grey || this.out[grey]) continue;
+      for (let other = 0; other < this.pieces.length; other++) {
+        const piece = this.pieces[other]!;
+        if (piece === PIECE.grey || piece === PIECE.bomb || this.out[other]) continue;
         const x = this.positions[grey * 2]! - this.positions[other * 2]!;
         const y = this.positions[grey * 2 + 1]! - this.positions[other * 2 + 1]!;
         if (x * x + y * y <= reach) {
-          touched.push(grey);
+          touched.push([grey, piece]);
           break;
         }
       }
     }
-    for (const ball of touched) this.coloured[ball] = 1;
+    for (const [ball, piece] of touched) this.pieces[ball] = piece;
   }
 
   /** Lines are built from rods with round ends, so corners have no gaps or snags. */
@@ -262,11 +356,9 @@ export class Simulation {
   }
 }
 
-/** sqrt is exact on every device; Math.hypot is not. */
-function distance(a: Point, b: Point): number {
-  const x = b[0] - a[0];
-  const y = b[1] - a[1];
-  return Math.sqrt(x * x + y * y);
+function pieceOf({ grey, colour }: Pile): number {
+  if (grey) return PIECE.grey;
+  return colour ? PIECE[colour] : PIECE.mixed;
 }
 
 /** Rapier's rods stand upright, so this is the turn away from vertical. */

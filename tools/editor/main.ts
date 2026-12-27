@@ -1,7 +1,7 @@
 import type { LevelReport } from '../../src/levels/checkLevel.ts';
 import { readLevels, writeLevels } from '../../src/levels/levelFile.ts';
 import { toBoard } from '../../src/render/viewport.ts';
-import type { Level, Point } from '../../src/sim/level.ts';
+import type { Colour, Level, Pile, Point } from '../../src/sim/level.ts';
 import { Round } from '../../src/sim/round.ts';
 import { loadPhysics, Simulation } from '../../src/sim/simulation.ts';
 import { DEFAULT_TUNING } from '../../src/sim/tuning.ts';
@@ -9,7 +9,7 @@ import { find } from '../../src/ui/dom.ts';
 import { Stage } from '../../src/ui/stage.ts';
 import {
   addItem, copyItem, findItem, freeId, type Item, type Kind, mirror, move, newLevel, pointsOf, removeItem, rotate,
-  sameItem, snap, splitLongest, withPile, withPoints,
+  sameItem, snap, splitLongest, withCup, withPile, withPoints,
 } from './edit.ts';
 import { drawOverlay } from './overlay.ts';
 
@@ -98,7 +98,7 @@ function changePoints(change: (points: readonly Point[]) => readonly Point[], ke
   if (selected) changeLevel(withPoints(level(), selected, change(pointsOf(level(), selected))), key);
 }
 
-function addKind(kind: Exclude<Kind, 'cup'>): void {
+function addKind(kind: Kind): void {
   const added = addItem(level(), kind);
   changeLevel(added.level);
   select(added.item);
@@ -112,7 +112,7 @@ function copySelected(change: (points: readonly Point[]) => readonly Point[]): v
 }
 
 function removeSelected(): void {
-  if (!selected || selected.kind === 'cup') return;
+  if (!selected || (selected.kind === 'cup' && level().cups.length === 1)) return;
   const next = removeItem(level(), selected);
   selected = undefined;
   changeLevel(next);
@@ -120,7 +120,7 @@ function removeSelected(): void {
 
 function rotateSelected(degrees: number): void {
   // Balls always start on a level floor.
-  if (selected && selected.kind !== 'pile') changePoints((points) => rotate(points, degrees), 'rotate');
+  if (selected && selected.kind !== 'pile' && selected.kind !== 'bomb') changePoints((points) => rotate(points, degrees), 'rotate');
 }
 
 // --- Playing -----------------------------------------------------------------------------------
@@ -136,7 +136,7 @@ function play(solution: readonly number[] = []): void {
     get acceptsPulls() {
       return round?.outcome === 'playing' && solution.length === 0;
     },
-    pull: (pin) => round?.pull(pin),
+    pull: (pin) => round?.pull(pin) ?? false,
     step: () => {
       if (round?.settled && solutionLeft.length > 0) round.pull(solutionLeft.shift()!);
       round?.step();
@@ -147,8 +147,12 @@ function play(solution: readonly number[] = []): void {
 
 function showPlayState(): void {
   if (!round) return;
-  const endings = { playing: 'Playing', won: 'Won', grey: 'Lost: a grey ball got in', short: 'Lost: too few balls' };
-  const text = `${endings[round.outcome]} · ${round.inCup} of ${round.level.target} in the cup`;
+  const endings = {
+    playing: 'Playing', won: 'Won', grey: 'Lost: a grey ball got in', wrong: 'Lost: a ball got in the wrong cup',
+    short: 'Lost: too few balls',
+  };
+  const counts = round.level.cups.map(({ target }, i) => `${round!.inCups[i]} of ${target}`);
+  const text = `${endings[round.outcome]} · ${counts.join(' and ')} in the ${counts.length > 1 ? 'cups' : 'cup'}`;
   if (playState.textContent !== text) playState.textContent = text;
 }
 
@@ -170,7 +174,7 @@ function stopPlaying(): void {
     sim,
     markedBall: -1,
     acceptsPulls: false,
-    pull: () => {},
+    pull: () => false,
     step: () => {},
     afterFrame: () => drawOverlay(overlay, stage.view, level(), selected),
   });
@@ -259,6 +263,13 @@ function input(type: string, read: () => string | boolean, write: (input: HTMLIn
   };
 }
 
+function choice(options: Readonly<Record<string, string>>, read: () => string, write: (value: string) => void): Field {
+  const element = document.createElement('select');
+  element.append(...Object.entries(options).map(([value, label]) => new Option(label, value)));
+  element.addEventListener('change', () => write(element.value));
+  return { element, refresh: () => void (element.value = read()) };
+}
+
 function labelled(label: string, field: Field): Field {
   const element = document.createElement('label');
   element.append(label, field.element);
@@ -268,7 +279,6 @@ function labelled(label: string, field: Field): Field {
 const levelFields: Field[] = [
   labelled('Name', input('text', () => level().name, ({ value }) => rename(value))),
   labelled('Hint', input('text', () => level().hint ?? '', ({ value }) => changeLevel({ ...level(), hint: value.trim() ? value : undefined }, 'hint'))),
-  labelled('Target', input('number', () => String(level().target), ({ valueAsNumber }) => changeLevel({ ...level(), target: Math.max(1, Math.round(valueAsNumber)) }, 'target'))),
   labelled('Cannot lose', input('checkbox', () => level().cannotLose === true, ({ checked }) => changeLevel({ ...level(), cannotLose: checked || undefined }))),
 ];
 find('level-fields', HTMLElement).append(...levelFields.map(({ element }) => element));
@@ -291,12 +301,26 @@ function buildItemPanel(): void {
   itemFields = [];
   if (item) {
     const points = pointsOf(level(), item);
-    itemFields = points.map((_, i) => pointRow(item, i, item.kind === 'wall' && points.length > 2));
+    itemFields = points.map((_, i) => pointRow(item, i, (item.kind === 'wall' || item.kind === 'lava') && points.length > 2));
     if (item.kind === 'pile') {
       const pile = (): Level['piles'][number] => level().piles[item.index]!;
       itemFields.push(
         labelled('Balls', input('number', () => String(pile().count), ({ valueAsNumber }) => changeLevel(withPile(level(), item.index, { count: Math.min(200, Math.max(1, Math.round(valueAsNumber))) }), 'count'))),
-        labelled('Grey', input('checkbox', () => pile().grey === true, ({ checked }) => changeLevel(withPile(level(), item.index, { grey: checked || undefined })))),
+        labelled('Colour', choice(
+          { mixed: 'Mixed', grey: 'Grey', red: 'Red', blue: 'Blue' },
+          () => (pile().grey ? 'grey' : (pile().colour ?? 'mixed')),
+          (value) => changeLevel(withPile(level(), item.index, pileColour(value))),
+        )),
+      );
+    }
+    if (item.kind === 'cup') {
+      itemFields.push(
+        labelled('Target', input('number', () => String(level().cups[item.index]!.target), ({ valueAsNumber }) => changeLevel(withCup(level(), item.index, { target: Math.max(1, Math.round(valueAsNumber)) }), 'target'))),
+        labelled('Takes', choice(
+          { any: 'Any colour', red: 'Red', blue: 'Blue' },
+          () => level().cups[item.index]!.colour ?? 'any',
+          (value) => changeLevel(withCup(level(), item.index, { colour: value === 'any' ? undefined : (value as Colour) })),
+        )),
       );
     }
     const add = (label: string, onClick: () => void): void => {
@@ -306,8 +330,8 @@ function buildItemPanel(): void {
       element.addEventListener('click', onClick);
       buttons.append(element);
     };
-    if (item.kind === 'wall') add('Add point', () => changePoints(splitLongest));
-    if (item.kind !== 'pile') {
+    if (item.kind === 'wall' || item.kind === 'lava') add('Add point', () => changePoints(splitLongest));
+    if (item.kind !== 'pile' && item.kind !== 'bomb') {
       add('Rotate left', () => rotateSelected(-5));
       add('Rotate right', () => rotateSelected(5));
     }
@@ -315,14 +339,19 @@ function buildItemPanel(): void {
     if (item.kind !== 'cup') {
       add('Mirrored copy', () => copySelected(mirror));
       add('Copy', () => copySelected((all) => move(all, 0.5, 0.5)));
-      add('Delete', removeSelected);
     }
+    if (item.kind !== 'cup' || level().cups.length > 1) add('Delete', removeSelected);
   }
   find('item-fields', HTMLElement).replaceChildren(...itemFields.map(({ element }) => element));
 }
 
+function pileColour(value: string): Partial<Pile> {
+  if (value === 'grey') return { grey: true, colour: undefined };
+  return { grey: undefined, colour: value === 'red' || value === 'blue' ? value : undefined };
+}
+
 function pointRow(item: Item, index: number, canRemove: boolean): Field {
-  const names = { pin: ['Tip', 'Ring'], pile: ['Left', 'Right'], wall: [], cup: [] }[item.kind];
+  const names = { pin: ['Tip', 'Ring'], pile: ['Left', 'Right'], bomb: ['Middle'], wall: [], lava: [], cup: [] }[item.kind];
   const name = names[index] ?? `Point ${index + 1}`;
   const element = document.createElement('div');
   element.className = 'point';
@@ -358,9 +387,9 @@ function refresh(): void {
     shownPoints = points;
     buildItemPanel();
   }
-  const titles = { wall: 'Wall', pin: 'Pin', pile: 'Balls', cup: 'Cup' };
+  const titles = { wall: 'Wall', lava: 'Lava', pin: 'Pin', pile: 'Balls', bomb: 'Bomb', cup: 'Cup' };
   find('item-title', HTMLElement).textContent = selected
-    ? `${titles[selected.kind]}${selected.kind === 'cup' ? '' : ` ${selected.index + 1}`}`
+    ? `${titles[selected.kind]} ${selected.index + 1}`
     : 'Nothing selected';
   for (const field of [...levelFields, ...itemFields]) field.refresh();
 
@@ -378,6 +407,7 @@ function refresh(): void {
   );
   button('undo').disabled = undoStack.length === 0;
   button('redo').disabled = redoStack.length === 0;
+  button('add-cup').disabled = level().cups.length > 1;
   button('delete-level').disabled = state.levels.length === 1;
   button('earlier').disabled = state.current === 0;
   button('later').disabled = state.current === state.levels.length - 1;
@@ -484,7 +514,7 @@ addEventListener('keydown', (event) => {
     return void save();
   }
   // Everything else would get in the way of typing, or of pressing a button with Space.
-  if (event.target instanceof HTMLInputElement || event.target instanceof HTMLButtonElement) return;
+  if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement || event.target instanceof HTMLButtonElement) return;
 
   const nudge = NUDGES[event.key];
   const step = event.shiftKey ? GRID * 5 : GRID;
@@ -514,6 +544,9 @@ button('redo').addEventListener('click', redo);
 button('add-wall').addEventListener('click', () => addKind('wall'));
 button('add-pin').addEventListener('click', () => addKind('pin'));
 button('add-pile').addEventListener('click', () => addKind('pile'));
+button('add-lava').addEventListener('click', () => addKind('lava'));
+button('add-bomb').addEventListener('click', () => addKind('bomb'));
+button('add-cup').addEventListener('click', () => addKind('cup'));
 button('new').addEventListener('click', () => insertLevel(newLevel(state.levels)));
 button('copy-level').addEventListener('click', () => {
   const name = `${level().name} copy`;

@@ -58,7 +58,8 @@ body[data-mode='play'] #overlay {
 }
 
 button,
-input {
+input,
+select {
   min-height: 32px;
   padding: 4px 10px;
   border: 1px solid #2f5a66;
@@ -121,7 +122,8 @@ button.main {
   gap: 8px;
 }
 
-.fields input {
+.fields input,
+.fields select {
   width: 100%;
 }
 

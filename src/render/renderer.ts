@@ -6,6 +6,8 @@ export interface Highlight {
   readonly pin: number;
   /** A ball to point out, or -1. */
   readonly ball: number;
+  /** A pin that would not move, and the one in its way. */
+  readonly stuck?: { readonly pin: number; readonly blocker: number; /** How far it is off its place. */ readonly offset: number };
 }
 
 /** Everything the game needs from whatever does the drawing. */

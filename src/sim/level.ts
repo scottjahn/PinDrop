@@ -1,5 +1,17 @@
 export type Point = readonly [x: number, y: number];
 
+/** The colours a cup can ask for. */
+export type Colour = 'red' | 'blue';
+
+export interface Cup {
+  /** From one side of the rim to the other. */
+  readonly outline: readonly Point[];
+  /** Balls needed in it. */
+  readonly target: number;
+  /** Takes only this colour. Without one, it takes any ball that is not grey. */
+  readonly colour?: Colour;
+}
+
 export interface PinSpec {
   /** The free end, which holds the balls. */
   readonly tip: Point;
@@ -13,18 +25,23 @@ export interface Pile {
   readonly right: number;
   readonly floor: number;
   readonly count: number;
-  /** Grey balls count for nothing until a coloured ball touches them. */
+  /** Grey balls count for nothing until a coloured ball touches them, and then take its colour. */
   readonly grey?: boolean;
+  /** For levels where the cups ask for colours. Without one, the colours are only for looks. */
+  readonly colour?: Colour;
 }
 
 /** Everything the physics needs to know about a level, in board units (see board.ts). */
 export interface Layout {
   /** Each wall is a line through its points. */
   readonly walls: readonly (readonly Point[])[];
-  /** The cup's outline, from one side of its rim to the other. */
-  readonly cup: readonly Point[];
+  /** Lines like walls, which burn up any ball that touches them. */
+  readonly lava?: readonly (readonly Point[])[];
+  readonly cups: readonly Cup[];
   readonly pins: readonly PinSpec[];
   readonly piles: readonly Pile[];
+  /** A bomb goes off when a ball or lava touches it, and takes everything near it along. */
+  readonly bombs?: readonly Point[];
 }
 
 export interface Level extends Layout {
@@ -33,16 +50,20 @@ export interface Level extends Layout {
   readonly name: string;
   /** One short line shown above the board. */
   readonly hint?: string;
-  /** Coloured balls needed in the cup. */
-  readonly target: number;
   /** Set for levels that teach the controls, where every order is meant to win. */
   readonly cannotLose?: boolean;
 }
 
-/** Half the thickness of walls, cup and pins. */
+/** Half the thickness of walls, lava, cups and pins. */
 export const WALL_RADIUS = 0.15;
+export const LAVA_RADIUS = 0.2;
 export const CUP_RADIUS = 0.125;
 export const PIN_RADIUS = 0.15;
+/** From the middle of a pin's ring to its outer edge. */
+export const RING_RADIUS = 0.5;
+export const BOMB_RADIUS = 0.38;
+/** Everything with its middle this close to a bomb is destroyed with it. */
+export const BLAST_RADIUS = 1.5;
 
 /** Where each ball of a pile starts. */
 export function layOutPile({ left, right, floor, count }: Pile, ballRadius: number): Point[] {

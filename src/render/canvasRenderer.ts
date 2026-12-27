@@ -1,6 +1,8 @@
 import { BOARD } from '../sim/board.ts';
-import { CUP_RADIUS, type Layout, PIN_RADIUS, type Point, WALL_RADIUS } from '../sim/level.ts';
-import type { Pin, Simulation } from '../sim/simulation.ts';
+import {
+  BLAST_RADIUS, BOMB_RADIUS, CUP_RADIUS, LAVA_RADIUS, type Layout, PIN_RADIUS, type Point, RING_RADIUS, WALL_RADIUS,
+} from '../sim/level.ts';
+import { type Effect, PIECE, type Pin, type Simulation, TICKS_PER_SECOND } from '../sim/simulation.ts';
 import type { Highlight, Renderer } from './renderer.ts';
 import { fitBoard, type Viewport } from './viewport.ts';
 
@@ -12,10 +14,21 @@ const COLOURS = {
   cup: '#fff4e0',
   grey: '#8fa3a8',
   mark: '#ffffff',
-  balls: ['#ff6b5e', '#57c7e3', '#7ed08a'],
+  red: '#ff6b5e',
+  blue: '#57c7e3',
+  green: '#7ed08a',
+  lava: '#ff7a1a',
+  lavaGlow: '#ff7a1a40',
+  lavaCore: '#ffd35c',
+  bomb: '#0a1115',
+  bombRim: '#e8504a',
+  blast: '#ffd35c',
 } as const;
 
-const RING_RADIUS = 0.4;
+/** The colours of balls that only have one for looks. */
+const MIXED = [COLOURS.red, COLOURS.blue, COLOURS.green];
+
+const EFFECT_TICKS = TICKS_PER_SECOND * 0.35;
 
 export class CanvasRenderer implements Renderer {
   view: Viewport = fitBoard(1, 1);
@@ -23,8 +36,8 @@ export class CanvasRenderer implements Renderer {
   /** Walls and cup, drawn once and copied every frame. */
   readonly #backdrop = document.createElement('canvas');
   #backdropLayout: Layout | undefined;
-  /** One picture for each colour, then the grey one. */
-  #ballPictures: HTMLCanvasElement[] = [];
+  #ballPictures = new Map<string, HTMLCanvasElement>();
+  #bombPicture: HTMLCanvasElement | undefined;
   #ballRadius = 0;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -56,23 +69,31 @@ export class CanvasRenderer implements Renderer {
     ctx.beginPath();
     ctx.rect(0, 0, BOARD.width, BOARD.height);
     ctx.clip();
-    sim.pins.forEach((pin, i) => drawPin(ctx, pin, blend, i === highlight.pin));
+    const { stuck } = highlight;
+    sim.pins.forEach((pin, i) => {
+      const offset = stuck?.pin === i ? stuck.offset : 0;
+      drawPin(ctx, pin, blend, offset, i === highlight.pin || i === stuck?.blocker);
+    });
     ctx.globalAlpha = 1;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    this.#drawBalls(sim, blend);
+    this.#drawPieces(sim, blend);
+    this.#useBoardUnits(ctx);
+    for (const effect of sim.effects) drawEffect(ctx, effect, (sim.tick + blend - effect.tick) / EFFECT_TICKS);
+    ctx.globalAlpha = 1;
     if (highlight.ball !== -1) this.#markBall(sim, highlight.ball);
     ctx.restore();
   }
 
-  #drawBalls({ positions, previousPositions, coloured, out }: Simulation, blend: number): void {
+  #drawPieces({ positions, previousPositions, pieces, out }: Simulation, blend: number): void {
     const { scale, x: left, y: top } = this.view;
-    const half = this.#ballPictures[0]!.width / 2;
     for (let i = 0; i < positions.length; i += 2) {
-      const ball = i / 2;
-      if (out[ball]) continue;
+      const piece = i / 2;
+      if (out[piece]) continue;
       const x = mix(previousPositions[i]!, positions[i]!, blend);
       const y = mix(previousPositions[i + 1]!, positions[i + 1]!, blend);
-      const picture = this.#ballPictures[coloured[ball] ? ball % COLOURS.balls.length : COLOURS.balls.length]!;
+      const picture =
+        pieces[piece] === PIECE.bomb ? this.#bombPicture! : this.#ballPictures.get(ballColour(pieces[piece]!, piece))!;
+      const half = picture.width / 2;
       this.#ctx.drawImage(picture, left + x * scale - half, top + y * scale - half);
     }
   }
@@ -101,25 +122,36 @@ export class CanvasRenderer implements Renderer {
     ctx.save();
     ctx.clip();
     for (const wall of layout.walls) line(ctx, wall, COLOURS.wall, WALL_RADIUS);
-    line(ctx, layout.cup, COLOURS.cup, CUP_RADIUS);
+    for (const path of layout.lava ?? []) {
+      line(ctx, path, COLOURS.lavaGlow, LAVA_RADIUS * 1.9);
+      line(ctx, path, COLOURS.lava, LAVA_RADIUS);
+      line(ctx, path, COLOURS.lavaCore, LAVA_RADIUS * 0.35);
+    }
+    for (const { outline, colour } of layout.cups) line(ctx, outline, COLOURS[colour ?? 'cup'], CUP_RADIUS);
     ctx.restore();
     this.#backdropLayout = layout;
   }
 
   /** Copying a picture of a ball is much faster than drawing a circle each time. */
   #drawBallPictures(radius: number): void {
-    const size = Math.max(2, Math.ceil(radius * 2 * this.view.scale) + 2);
-    this.#ballPictures = [...COLOURS.balls, COLOURS.grey].map((colour) => {
-      const picture = document.createElement('canvas');
-      picture.width = picture.height = size;
-      const ctx = context(picture);
-      ctx.beginPath();
-      ctx.arc(size / 2, size / 2, radius * this.view.scale * 0.97, 0, Math.PI * 2);
-      ctx.fillStyle = colour;
-      ctx.fill();
-      return picture;
-    });
+    this.#ballPictures = new Map(
+      [...MIXED, COLOURS.grey].map((colour) => [
+        colour,
+        this.#makePicture(radius, (ctx) => disc(ctx, 0, 0, radius * 0.97, colour)),
+      ]),
+    );
+    this.#bombPicture = this.#makePicture(BOMB_RADIUS * 1.5, drawBomb);
     this.#ballRadius = radius;
+  }
+
+  /** A small canvas that reaches `radius` board units each way from its middle. */
+  #makePicture(radius: number, paint: (ctx: CanvasRenderingContext2D) => void): HTMLCanvasElement {
+    const picture = document.createElement('canvas');
+    picture.width = picture.height = Math.max(2, Math.ceil(radius * 2 * this.view.scale) + 2);
+    const ctx = context(picture);
+    ctx.setTransform(this.view.scale, 0, 0, this.view.scale, picture.width / 2, picture.height / 2);
+    paint(ctx);
+    return picture;
   }
 
   #useBoardUnits(ctx: CanvasRenderingContext2D): void {
@@ -128,19 +160,21 @@ export class CanvasRenderer implements Renderer {
   }
 }
 
-function drawPin(ctx: CanvasRenderingContext2D, pin: Pin, blend: number, pressed: boolean): void {
+/** `lit` pins are drawn brighter. `offset` is how far a stuck pin has been tugged. */
+function drawPin(ctx: CanvasRenderingContext2D, pin: Pin, blend: number, offset: number, lit: boolean): void {
   const travel = mix(pin.previousTravel, pin.travel, blend);
   const progress = travel / pin.length;
   if (progress >= 1) return;
 
-  const along = ([x, y]: Point): Point => [x + pin.direction[0] * travel, y + pin.direction[1] * travel];
+  const shift = travel + offset;
+  const along = ([x, y]: Point): Point => [x + pin.direction[0] * shift, y + pin.direction[1] * shift];
   const handle = along(pin.handle);
-  const colour = pressed ? COLOURS.pressedPin : COLOURS.pin;
+  const colour = lit ? COLOURS.pressedPin : COLOURS.pin;
   // Fades over the last part of the slide instead of vanishing.
   ctx.globalAlpha = Math.min(1, (1 - progress) / 0.3);
   line(ctx, [along(pin.tip), handle], colour, PIN_RADIUS);
   ctx.beginPath();
-  ctx.arc(...handle, RING_RADIUS, 0, Math.PI * 2);
+  ctx.arc(...handle, RING_RADIUS - 0.1, 0, Math.PI * 2);
   ctx.fillStyle = COLOURS.board;
   ctx.fill();
   ctx.lineWidth = 0.2;
@@ -154,6 +188,43 @@ function line(ctx: CanvasRenderingContext2D, points: readonly Point[], colour: s
   ctx.lineJoin = 'round';
   ctx.strokeStyle = colour;
   ctx.lineWidth = radius * 2;
+  ctx.stroke();
+}
+
+function ballColour(piece: number, index: number): string {
+  if (piece === PIECE.grey) return COLOURS.grey;
+  if (piece === PIECE.red) return COLOURS.red;
+  if (piece === PIECE.blue) return COLOURS.blue;
+  return MIXED[index % MIXED.length]!;
+}
+
+function disc(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number, colour: string): void {
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, Math.PI * 2);
+  ctx.fillStyle = colour;
+  ctx.fill();
+}
+
+function drawBomb(ctx: CanvasRenderingContext2D): void {
+  line(ctx, [[0.14, -0.26], [0.27, -0.42]], COLOURS.cup, 0.04);
+  disc(ctx, 0.29, -0.44, 0.08, COLOURS.blast);
+  disc(ctx, 0, 0, BOMB_RADIUS, COLOURS.bombRim);
+  disc(ctx, 0, 0, BOMB_RADIUS - 0.07, COLOURS.bomb);
+  disc(ctx, -0.12, -0.12, 0.07, COLOURS.grey);
+}
+
+/** `age` runs from 0 to 1 over the life of the effect. */
+function drawEffect(ctx: CanvasRenderingContext2D, { kind, at: [x, y] }: Effect, age: number): void {
+  if (age < 0 || age >= 1) return;
+  const size = kind === 'blast' ? BLAST_RADIUS : 0.4;
+  // Fast at first, then slowing down.
+  const reach = size * (1 - (1 - age) ** 3);
+  ctx.globalAlpha = 1 - age;
+  if (kind === 'blast') disc(ctx, x, y, reach * 0.8, COLOURS.lava);
+  ctx.beginPath();
+  ctx.arc(x, y, reach, 0, Math.PI * 2);
+  ctx.strokeStyle = COLOURS.blast;
+  ctx.lineWidth = kind === 'blast' ? 0.18 : 0.08;
   ctx.stroke();
 }
 

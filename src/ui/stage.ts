@@ -1,6 +1,6 @@
 import { CanvasRenderer } from '../render/canvasRenderer.ts';
 import { FixedClock } from '../render/clock.ts';
-import type { Renderer } from '../render/renderer.ts';
+import type { Highlight, Renderer } from '../render/renderer.ts';
 import { toBoard, type Viewport } from '../render/viewport.ts';
 import type { Simulation } from '../sim/simulation.ts';
 import { find } from './dom.ts';
@@ -12,13 +12,18 @@ export interface Playable {
   readonly sim: Simulation;
   /** Runs one tick. */
   step(): void;
-  pull(pin: number): void;
+  /** Returns false if the pin did not move. */
+  pull(pin: number): boolean;
   readonly acceptsPulls: boolean;
   /** A ball to point out, or -1. */
   readonly markedBall: number;
   /** Runs after each frame is drawn. */
   afterFrame(): void;
 }
+
+/** How long a pin that is blocked shakes, and how far, in board units. */
+const SHAKE_MS = 320;
+const SHAKE_REACH = 0.14;
 
 /** The board on the page. It runs, draws and passes touches to one Playable at a time. */
 export class Stage {
@@ -30,6 +35,7 @@ export class Stage {
   /** Kept apart from `#playing`, which may already have moved on to its next simulation. */
   #sim: Simulation | undefined;
   #lastFrame = 0;
+  #stuck: { pin: number; blocker: number; since: number } | undefined;
 
   constructor() {
     const area = find('stage', HTMLElement);
@@ -40,7 +46,7 @@ export class Stage {
       pins: () => (this.#playing?.acceptsPulls ? this.#playing.sim.pins : []),
       toBoard: (x, y) => toBoard(this.#renderer.view, x * devicePixelRatio, y * devicePixelRatio),
       scale: () => this.#renderer.view.scale / devicePixelRatio,
-      pull: (pin) => this.#playing?.pull(pin),
+      pull: (pin) => this.#pull(pin),
     });
 
     new ResizeObserver(() => {
@@ -61,6 +67,7 @@ export class Stage {
   /** Starts on a new simulation, and frees the old one. */
   play(next: Playable): void {
     this.#input.release();
+    this.#stuck = undefined;
     const old = this.#sim;
     this.#playing = next;
     this.#sim = next.sim;
@@ -84,9 +91,23 @@ export class Stage {
     requestAnimationFrame(this.#frame);
   };
 
+  #pull(pin: number): void {
+    if (!this.#playing || this.#playing.pull(pin)) return;
+    const blocker = this.#playing.sim.blockerOf(pin);
+    if (blocker !== -1) this.#stuck = { pin, blocker, since: performance.now() };
+  }
+
   #draw(): void {
     if (!this.#playing) return;
     const { sim, markedBall } = this.#playing;
-    this.#renderer.draw(sim, this.#clock.blend, { pin: this.#input.pressed, ball: markedBall });
+    this.#renderer.draw(sim, this.#clock.blend, { pin: this.#input.pressed, ball: markedBall, stuck: this.#shake() });
+  }
+
+  /** Where a pin that will not move is in its shake. */
+  #shake(): Highlight['stuck'] {
+    if (!this.#stuck) return undefined;
+    const age = (performance.now() - this.#stuck.since) / SHAKE_MS;
+    if (age >= 1) this.#stuck = undefined;
+    return this.#stuck && { ...this.#stuck, offset: Math.abs(Math.sin(age * Math.PI * 3)) * (1 - age) * SHAKE_REACH };
   }
 }

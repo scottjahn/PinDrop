@@ -8,7 +8,7 @@ function middlePixel(page: Page): Promise<number | undefined> {
   });
 }
 
-for (const [screen, address] of [['a level with a hint', '#3'], ['the last level', '#10'], ['the physics test', '#test']]) {
+for (const [screen, address] of [['a level with a hint', '#3'], ['two cups', '#18'], ['the physics test', '#test']]) {
   test(`everything fits, sharp and without scrolling: ${screen}`, async ({ page }) => {
     const problems: string[] = [];
     page.on('pageerror', (error) => problems.push(error.message));

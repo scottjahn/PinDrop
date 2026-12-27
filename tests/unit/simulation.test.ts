@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { PHONE_TEST, type Pull, pullOnTime } from '../../src/levels/phoneTest.ts';
 import { makeTestBoard } from '../../src/levels/testBoard.ts';
 import type { Layout } from '../../src/sim/level.ts';
-import { loadPhysics, Simulation } from '../../src/sim/simulation.ts';
+import { loadPhysics, PIECE, Simulation } from '../../src/sim/simulation.ts';
 import { DEFAULT_TUNING, type Tuning } from '../../src/sim/tuning.ts';
 
 beforeAll(loadPhysics);
@@ -91,40 +91,124 @@ describe('pulling a pin', () => {
   });
 });
 
-describe('colour', () => {
-  /** One coloured ball dropped onto a row of grey ones, all in a box. */
-  const box: Layout = {
-    walls: [[[1, 4], [1, 10], [8, 10], [8, 4]]],
-    cup: [[3, 13], [3.4, 15], [5.6, 15], [6, 13]],
-    pins: [],
-    piles: [
-      { left: 1.2, right: 7.8, floor: 9.8, count: 10, grey: true },
-      { left: 4, right: 5.2, floor: 8, count: 1 },
-    ],
-  };
+const far = { outline: [[1, 13], [1, 15], [2, 15], [2, 13]], target: 1 } as const;
+const floor: Layout['walls'] = [[[1, 4], [1, 10], [8, 10], [8, 4]]];
+const nothing: Layout = { walls: [], cups: [far], pins: [], piles: [] };
 
-  it('spreads from ball to ball, one at a time, only by touch', () => {
-    const sim = new Simulation(box, DEFAULT_TUNING);
+/** Runs a layout and returns it. The caller frees it. */
+function run(layout: Partial<Layout>, ticks: number, afterTick?: (sim: Simulation) => void): Simulation {
+  const sim = new Simulation({ ...nothing, ...layout }, DEFAULT_TUNING);
+  while (sim.tick < ticks) {
+    sim.step();
+    afterTick?.(sim);
+  }
+  return sim;
+}
+
+const count = (sim: Simulation, piece: number): number =>
+  sim.pieces.reduce((sum, each, i) => sum + (each === piece && !sim.out[i] ? 1 : 0), 0);
+
+describe('colour', () => {
+  const greys = { left: 1.2, right: 7.8, floor: 9.8, count: 10, grey: true };
+
+  it('spreads from ball to ball, a little at a time, only by touch', () => {
     const counts: number[] = [];
-    while (sim.tick < 300) {
-      sim.step();
-      counts.push(sim.coloured.reduce((sum, coloured) => sum + coloured, 0));
-    }
+    const piles = [greys, { left: 4, right: 5.2, floor: 8, count: 1 }];
+    const sim = run({ walls: floor, piles }, 300, (now) => counts.push(count(now, PIECE.mixed)));
     // Nothing changes while the coloured ball is still falling.
     expect(counts[5]).toBe(1);
     expect(counts.at(-1)).toBeGreaterThan(5);
-    counts.slice(1).forEach((count, i) => expect(count - counts[i]!).toBeLessThanOrEqual(4));
+    counts.slice(1).forEach((now, i) => expect(now - counts[i]!).toBeLessThanOrEqual(4));
+    sim.free();
+  });
+
+  it('is the colour of the ball that touched, and coloured balls keep their own', () => {
+    const piles = [
+      { left: 2, right: 7, floor: 9.8, count: 8, colour: 'blue' as const },
+      { left: 2.5, right: 6.5, floor: 8, count: 6, grey: true },
+      { left: 2.5, right: 6.5, floor: 4, count: 5, colour: 'red' as const },
+    ];
+    const sim = run({ walls: floor, piles }, 400);
+    expect(count(sim, PIECE.grey)).toBe(0);
+    expect(count(sim, PIECE.blue)).toBeGreaterThanOrEqual(8);
+    expect(count(sim, PIECE.red)).toBeGreaterThanOrEqual(5);
+    expect(count(sim, PIECE.blue) + count(sim, PIECE.red)).toBe(19);
     sim.free();
   });
 });
 
 describe('leaving the board', () => {
   it('takes a ball out of play', () => {
-    const open: Layout = { walls: [], cup: [[1, 13], [1, 15], [2, 15], [2, 13]], pins: [], piles: [{ left: 5, right: 7, floor: 3, count: 3 }] };
-    const sim = new Simulation(open, DEFAULT_TUNING);
-    while (sim.tick < 120) sim.step();
+    const sim = run({ piles: [{ left: 5, right: 7, floor: 3, count: 3 }] }, 120);
     expect([...sim.out]).toEqual([1, 1, 1]);
     expect(sim.largestMove()).toBe(0);
+    sim.free();
+  });
+});
+
+describe('lava', () => {
+  it('burns balls that reach it, and not ones that rest above it', () => {
+    const lava = [[[1.5, 9], [4, 9]]] as const;
+    const shelf = [...floor, [[5, 8], [7.5, 8]]] as const;
+    const piles = [{ left: 2, right: 3.6, floor: 6, count: 6 }, { left: 5.4, right: 7, floor: 7.8, count: 3 }];
+    const sim = run({ walls: shelf, lava, piles }, 200);
+    expect([...sim.out]).toEqual([1, 1, 1, 1, 1, 1, 0, 0, 0]);
+    expect(sim.effects.filter(({ kind }) => kind === 'burn')).toHaveLength(6);
+    sim.free();
+  });
+});
+
+describe('bombs', () => {
+  it('lie still until a ball touches them, then take what is near', () => {
+    const near = { left: 3.6, right: 5.4, floor: 4, count: 6 };
+    const away = { left: 6.4, right: 7.8, floor: 9.8, count: 3 };
+    const quiet = run({ walls: floor, piles: [away], bombs: [[4.5, 9.4]] }, 200);
+    expect(quiet.effects).toEqual([]);
+    expect(count(quiet, PIECE.bomb)).toBe(1);
+    quiet.free();
+
+    const sim = run({ walls: floor, piles: [near, away], bombs: [[4.5, 9.4]] }, 200);
+    expect(sim.effects.map(({ kind }) => kind)).toEqual(['blast']);
+    expect(count(sim, PIECE.bomb)).toBe(0);
+    expect(sim.out.slice(6, 9)).toEqual(new Uint8Array(3));
+    expect(sim.out.slice(0, 6).reduce((sum, out) => sum + out, 0)).toBeGreaterThan(0);
+    sim.free();
+  });
+
+  it('set each other off, but only within reach', () => {
+    const piles = [{ left: 1.4, right: 2.4, floor: 7, count: 1 }];
+    const sim = run({ walls: floor, piles, bombs: [[1.9, 9.4], [3.2, 9.4], [4.5, 9.4], [7, 9.4]] }, 200);
+    expect(sim.effects).toHaveLength(3);
+    expect(count(sim, PIECE.bomb)).toBe(1);
+    sim.free();
+  });
+
+  it('go off in lava', () => {
+    const sim = run({ lava: [[[3, 9], [6, 9]]], bombs: [[4.5, 5]] }, 100);
+    expect(sim.effects.map(({ kind }) => kind)).toEqual(['blast']);
+    sim.free();
+  });
+});
+
+describe('blocked pins', () => {
+  const across = { tip: [2, 5], handle: [5, 5] } as const;
+  const inFront = { tip: [6.5, 7], handle: [6.5, 3] } as const;
+  const behind = { tip: [1, 7], handle: [1, 3] } as const;
+  const beside = { tip: [6, 8], handle: [8, 8] } as const;
+
+  it('cannot move until the pin in front is out', () => {
+    const sim = run({ pins: [across, inFront] }, 1);
+    expect(sim.blockerOf(0)).toBe(1);
+    expect(sim.pull(0)).toBe(false);
+    expect(sim.pins[0]!.pulled).toBe(false);
+    expect(sim.pull(1)).toBe(true);
+    expect(sim.pull(0)).toBe(true);
+    sim.free();
+  });
+
+  it('are only blocked from the side they slide to', () => {
+    const sim = run({ pins: [across, behind, beside] }, 1);
+    expect([0, 1, 2].map((pin) => sim.blockerOf(pin))).toEqual([-1, -1, -1]);
     sim.free();
   });
 });

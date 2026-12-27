@@ -22,15 +22,16 @@ describe('levels.json', () => {
 
 describe('checkLevel', () => {
   const good = levels[2]!;
+  const cup = good.cups[0]!;
   const problemsWith = (changes: Partial<Level>): readonly string[] => checkLevel({ ...good, ...changes }).problems;
 
   it('rejects a level that cannot be won', () => {
     // More balls wanted than there are.
-    expect(problemsWith({ target: 40 })).toEqual(['It cannot be won']);
+    expect(problemsWith({ cups: [{ ...cup, target: 40 }] })).toEqual(['It cannot be won']);
     // The coloured balls sit under the grey ones, so grey always gets in.
     expect(problemsWith({ piles: good.piles.map((pile) => ({ ...pile, grey: true })) })).toEqual(['It cannot be won']);
     // The cup is not under the balls.
-    expect(problemsWith({ cup: good.cup.map(([x, y]) => [x + 4.4, y]) })).toEqual(['It cannot be won']);
+    expect(problemsWith({ cups: [{ ...cup, outline: cup.outline.map(([x, y]) => [x + 4.4, y]) }] })).toEqual(['It cannot be won']);
   });
 
   it('rejects a level where every order wins, unless it says so', () => {
@@ -41,7 +42,21 @@ describe('checkLevel', () => {
   });
 
   it('rejects a win that leaves no balls to spare', () => {
-    expect(problemsWith({ target: 32 })).toEqual(['A win can land only 32 balls. Set the target to 30 or less']);
+    expect(problemsWith({ cups: [{ ...cup, target: 32 }] })).toEqual(['A win can land only 32 balls. Set the target to 30 or less']);
+  });
+
+  it('wants colours to add up when there are two cups', () => {
+    const red = { ...cup, colour: 'red' } as const;
+    expect(problemsWith({ cups: [red, cup] })).toEqual(['Each cup needs a colour of its own']);
+    expect(problemsWith({ cups: [red, red] })).toEqual(['Each cup needs a colour of its own']);
+    expect(problemsWith({ cups: [red] })).toEqual(['Pile 1 needs a colour, because the cups have them']);
+  });
+
+  it('keeps lava and bombs away from the balls', () => {
+    expect(problemsWith({ lava: [[[3, 4.4], [5, 4.4]]], bombs: [[4.5, 8]] })).toEqual([
+      'Pile 1 overlaps lava 1',
+      'Pile 2 overlaps bomb 1',
+    ]);
   });
 
   it('names what overlaps or sticks out, and does not try to play it', () => {
@@ -66,7 +81,8 @@ function broken(change: (level: Record<string, unknown>) => void): string {
 describe('readLevels', () => {
 
   it.each<[string, (level: Record<string, unknown>) => void, string]>([
-    ['a missing field', (level) => delete level.target, 'Level "Trapdoor": target must be a whole number above 0'],
+    ['a missing field', (level) => delete (level.cups as { target?: number }[])[0]!.target, 'Level "Trapdoor": cups[0].target must be a whole number above 0'],
+    ['a colour that does not exist', (level) => ((level.piles as { colour: string }[])[0]!.colour = 'pink'), 'Level "Trapdoor": piles[0].colour must be "red" or "blue"'],
     ['a misspelt field', (level) => (level.targt = 3), 'Level "Trapdoor": has an unknown field "targt"'],
     ['a bad point', (level) => ((level.pins as { tip: unknown }[])[1]!.tip = [4, 'x']), 'Level "Trapdoor": pins[1].tip must be a point, such as [4.5, 8]'],
     ['a repeated id', (level) => (level.id = 'first-drop'), 'Level "Trapdoor": id "first-drop" is already used by another level'],
@@ -76,8 +92,8 @@ describe('readLevels', () => {
   });
 
   it('lists every problem at once', () => {
-    const text6 = broken((level) => Object.assign(level, { target: 0, name: '', cup: [] }));
-    for (const problem of ['name must be', 'target must be', 'cup must have at least 3']) {
+    const text6 = broken((level) => Object.assign(level, { walls: 0, name: '', cups: [] }));
+    for (const problem of ['name must be', 'walls must be', 'cups must have at least 1']) {
       expect(() => readLevels(text6)).toThrow(problem);
     }
   });

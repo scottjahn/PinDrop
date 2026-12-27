@@ -51,6 +51,23 @@ describe('editing a level', () => {
     expect(findItem(level, [1.5, 14], 0.3)).toBeUndefined();
   });
 
+  it('gives two cups a colour each, and takes them away again', () => {
+    const { level: two, item } = addItem(level, 'cup');
+    expect(two.cups.map(({ colour }) => colour)).toEqual(['red', 'blue']);
+    const one = removeItem(two, item);
+    expect(one.cups).toHaveLength(1);
+    expect(one.cups[0]!.colour).toBeUndefined();
+    expect(removeItem(one, { kind: 'cup', index: 0 })).toBe(one);
+  });
+
+  it('adds lava and bombs to a level that has none', () => {
+    const lava = addItem(level, 'lava');
+    const both = addItem(lava.level, 'bomb').level;
+    expect([both.lava?.length, both.bombs?.length]).toEqual([1, 1]);
+    expect(findItem(both, both.bombs![0]!, 0.3)).toEqual({ kind: 'bomb', index: 0 });
+    expect(removeItem(both, { kind: 'bomb', index: 0 }).bombs).toEqual([]);
+  });
+
   it('makes ids that are not taken', () => {
     expect(freeId('  The Bridge! ', LEVELS)).toBe('the-bridge-2');
     expect(newLevel(LEVELS).id).toBe('new-level');

@@ -1,12 +1,12 @@
-import type { Level, Point } from './level.ts';
-import { Simulation, TICKS_PER_SECOND } from './simulation.ts';
+import type { Cup, Level, Point } from './level.ts';
+import { PIECE, Simulation, TICKS_PER_SECOND } from './simulation.ts';
 import type { Tuning } from './tuning.ts';
 
 /**
- * "grey" is a loss because a grey ball got into the cup. "short" is a loss because too few
- * balls can still get there.
+ * Three ways to lose: a "grey" ball got into a cup, a ball got into the "wrong" cup, or the
+ * round fell "short" because too few balls can still get where they should.
  */
-export type Outcome = 'playing' | 'won' | 'grey' | 'short';
+export type Outcome = 'playing' | 'won' | 'grey' | 'wrong' | 'short';
 
 /** Slower than this, in board units per tick, is as good as still. */
 const STILL = 0.005;
@@ -20,24 +20,25 @@ export class Round {
   readonly level: Level;
   readonly sim: Simulation;
   outcome: Outcome = 'playing';
-  /** Coloured balls in the cup now. */
-  inCup = 0;
-  /** The grey ball that lost the round, or -1. */
-  greyInCup = -1;
+  /** For each cup, the balls in it now that count. */
+  inCups: number[];
+  /** The ball that lost the round by getting into a cup, or -1. */
+  culprit = -1;
   #stillTicks = 0;
   #ticksSincePull = 0;
 
   constructor(level: Level, tuning: Readonly<Tuning>, sim: Simulation = new Simulation(level, tuning)) {
     this.level = level;
     this.sim = sim;
+    this.inCups = level.cups.map(() => 0);
   }
 
   /** An independent copy that carries on exactly as this one would. */
   fork(): Round {
     const copy = new Round(this.level, this.sim.tuning, this.sim.fork());
     copy.outcome = this.outcome;
-    copy.inCup = this.inCup;
-    copy.greyInCup = this.greyInCup;
+    copy.inCups = [...this.inCups];
+    copy.culprit = this.culprit;
     copy.#stillTicks = this.#stillTicks;
     copy.#ticksSincePull = this.#ticksSincePull;
     return copy;
@@ -48,7 +49,12 @@ export class Round {
     return this.#stillTicks >= SETTLE_TICKS || this.#ticksSincePull >= PATIENCE_TICKS;
   }
 
-  /** Returns false if the pin is already out or the round is over. */
+  /** The pins that could be pulled now. */
+  get choices(): number[] {
+    return this.sim.pins.flatMap((_, pin) => (this.sim.canPull(pin) ? [pin] : []));
+  }
+
+  /** Returns false if the pin is already out or blocked, or the round is over. */
   pull(pin: number): boolean {
     if (this.outcome !== 'playing' || !this.sim.pull(pin)) return false;
     this.#stillTicks = 0;
@@ -60,29 +66,53 @@ export class Round {
     this.sim.step();
     this.#ticksSincePull++;
     this.#stillTicks = this.sim.largestMove() < STILL ? this.#stillTicks + 1 : 0;
-    this.#lookInCup();
-    if (this.outcome === 'playing') this.outcome = this.#judge();
+    const culprit = this.#lookInCups();
+    if (this.outcome !== 'playing') return;
+    this.culprit = culprit;
+    this.outcome = this.#judge();
   }
 
   #judge(): Outcome {
-    const { sim, level } = this;
-    if (this.greyInCup !== -1) return 'grey';
-    if (this.settled && this.inCup >= level.target) return 'won';
-    const inPlay = sim.out.reduce((count, out) => count + (out ? 0 : 1), 0);
-    if (inPlay < level.target) return 'short';
-    if (this.settled && sim.pins.every((pin) => pin.pulled)) return 'short';
+    if (this.culprit !== -1) return this.sim.pieces[this.culprit] === PIECE.grey ? 'grey' : 'wrong';
+    const { cups } = this.level;
+    if (this.settled && cups.every(({ target }, i) => this.inCups[i]! >= target)) return 'won';
+    if (cups.some((cup) => this.#couldReach(cup) < cup.target)) return 'short';
+    if (this.settled && this.choices.length === 0) return 'short';
     return 'playing';
   }
 
-  #lookInCup(): void {
-    const { positions, coloured, out } = this.sim;
-    this.inCup = 0;
-    for (let ball = 0; ball < out.length; ball++) {
-      if (out[ball] || !isInside(this.level.cup, positions[ball * 2]!, positions[ball * 2 + 1]!)) continue;
-      if (coloured[ball]) this.inCup++;
-      else if (this.greyInCup === -1 && this.outcome === 'playing') this.greyInCup = ball;
-    }
+  /** The most balls a cup could still end up with. Grey balls may yet get the right colour. */
+  #couldReach(cup: Cup): number {
+    const { pieces, out } = this.sim;
+    let count = 0;
+    pieces.forEach((piece, i) => {
+      if (!out[i] && (piece === PIECE.grey || accepts(cup, piece))) count++;
+    });
+    return count;
   }
+
+  /** Counts the balls in each cup. Returns the first that should not be where it is, or -1. */
+  #lookInCups(): number {
+    const { positions, pieces, out } = this.sim;
+    let culprit = -1;
+    this.level.cups.forEach((cup, i) => {
+      let count = 0;
+      for (let ball = 0; ball < out.length; ball++) {
+        const piece = pieces[ball]!;
+        if (out[ball] || piece === PIECE.bomb) continue;
+        if (!isInside(cup.outline, positions[ball * 2]!, positions[ball * 2 + 1]!)) continue;
+        if (accepts(cup, piece)) count++;
+        else if (culprit === -1) culprit = ball;
+      }
+      this.inCups[i] = count;
+    });
+    return culprit;
+  }
+}
+
+function accepts({ colour }: Cup, piece: number): boolean {
+  if (piece === PIECE.grey || piece === PIECE.bomb) return false;
+  return colour === undefined || piece === PIECE[colour];
 }
 
 /** Whether a spot is inside an outline. The last point joins back to the first: the cup's rim. */

@@ -1,6 +1,6 @@
 import type { Viewport } from '../../src/render/viewport.ts';
 import { BOARD } from '../../src/sim/board.ts';
-import type { Level, Point } from '../../src/sim/level.ts';
+import { BLAST_RADIUS, type Level, type Point } from '../../src/sim/level.ts';
 import { type Item, pileBox, pointsOf } from './edit.ts';
 
 /** Draws what only the editor needs on top of the board: grid, pin numbers and the selection. */
@@ -41,6 +41,12 @@ export function drawOverlay(canvas: HTMLCanvasElement, view: Viewport, level: Le
   if (selected.kind === 'pile') {
     const { left, top, right, bottom } = pileBox(level.piles[selected.index]!);
     ctx.strokeRect(left, top, right - left, bottom - top);
+  } else if (selected.kind === 'bomb') {
+    // How far its blast reaches.
+    const [x, y] = level.bombs![selected.index]!;
+    ctx.beginPath();
+    ctx.arc(x, y, BLAST_RADIUS, 0, Math.PI * 2);
+    ctx.stroke();
   } else {
     trace(ctx, pointsOf(level, selected));
   }

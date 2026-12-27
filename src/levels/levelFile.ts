@@ -1,4 +1,4 @@
-import type { Level, Pile, PinSpec, Point } from '../sim/level.ts';
+import type { Colour, Cup, Level, Pile, PinSpec, Point } from '../sim/level.ts';
 
 /** Collects what is wrong with a file, so that everything can be fixed in one go. */
 class Reader {
@@ -72,15 +72,36 @@ class Reader {
     return { tip: this.point(tip, `${where}.tip`), handle: this.point(handle, `${where}.handle`) };
   };
 
+  colour = (value: unknown, where: string): Colour => {
+    if (value === 'red' || value === 'blue') return value;
+    this.fail(where, 'must be "red" or "blue"');
+    return 'red';
+  };
+
+  cup = (value: unknown, where: string): Cup => {
+    const { outline, target, colour } = this.object(value, where, ['outline', 'target', 'colour']);
+    const wanted = this.optional(colour, (name) => this.colour(name, `${where}.colour`));
+    return {
+      outline: this.list(outline, `${where}.outline`, 3, this.point),
+      target: this.count(target, `${where}.target`),
+      ...(wanted && { colour: wanted }),
+    };
+  };
+
   pile = (value: unknown, where: string): Pile => {
-    const { left, right, floor, count, grey } = this.object(value, where, ['left', 'right', 'floor', 'count', 'grey']);
+    const { left, right, floor, count, grey, colour } = this.object(value, where, [
+      'left', 'right', 'floor', 'count', 'grey', 'colour',
+    ]);
     const isGrey = this.optional(grey, (flag) => this.flag(flag, `${where}.grey`));
+    const own = this.optional(colour, (name) => this.colour(name, `${where}.colour`));
+    if (isGrey && own) this.fail(where, 'cannot be grey and have a colour');
     return {
       left: this.number(left, `${where}.left`),
       right: this.number(right, `${where}.right`),
       floor: this.number(floor, `${where}.floor`),
       count: this.count(count, `${where}.count`),
       ...(isGrey && { grey: true }),
+      ...(own && { colour: own }),
     };
   };
 
@@ -89,24 +110,27 @@ class Reader {
     const name = (value as { name?: unknown } | null)?.name;
     const where = typeof name === 'string' && name ? `Level "${name}":` : `${position}:`;
     const raw = this.object(value, where, [
-      'id', 'name', 'hint', 'target', 'cannotLose', 'walls', 'cup', 'pins', 'piles',
+      'id', 'name', 'hint', 'cannotLose', 'walls', 'lava', 'cups', 'pins', 'piles', 'bombs',
     ]);
     const id = this.text(raw.id, `${where} id`);
     if (id && !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(id)) {
       this.fail(`${where} id`, 'may only have small letters, digits and single dashes');
     }
     const hint = this.optional(raw.hint, (text) => this.text(text, `${where} hint`));
+    const lava = this.optional(raw.lava, (lines) => this.list(lines, `${where} lava`, 0, this.line));
+    const bombs = this.optional(raw.bombs, (points) => this.list(points, `${where} bombs`, 0, this.point));
     const cannotLose = this.optional(raw.cannotLose, (flag) => this.flag(flag, `${where} cannotLose`));
     return {
       id,
       name: this.text(raw.name, `${where} name`),
       ...(hint && { hint }),
-      target: this.count(raw.target, `${where} target`),
       ...(cannotLose && { cannotLose: true }),
       walls: this.list(raw.walls, `${where} walls`, 0, this.line),
-      cup: this.list(raw.cup, `${where} cup`, 3, this.point),
+      ...(lava?.length && { lava }),
+      cups: this.list(raw.cups, `${where} cups`, 1, this.cup),
       pins: this.list(raw.pins, `${where} pins`, 1, this.pin),
       piles: this.list(raw.piles, `${where} piles`, 1, this.pile),
+      ...(bombs?.length && { bombs }),
     };
   };
 }
@@ -135,19 +159,20 @@ export function writeLevels(levels: readonly Level[]): string {
   return `{\n  "levels": [\n${levels.map(writeLevel).join(',\n')}\n  ]\n}\n`;
 }
 
-function writeLevel({ id, name, hint, target, cannotLose, walls, cup, pins, piles }: Level): string {
+function writeLevel({ id, name, hint, cannotLose, walls, lava, cups, pins, piles, bombs }: Level): string {
   return [
     '    {',
     [
       field('id', id),
       field('name', name),
       ...(hint ? [field('hint', hint)] : []),
-      field('target', target),
       ...(cannotLose ? [field('cannotLose', true)] : []),
       list('walls', walls),
-      field('cup', cup),
+      ...(lava?.length ? [list('lava', lava)] : []),
+      list('cups', cups),
       list('pins', pins),
       list('piles', piles),
+      ...(bombs?.length ? [field('bombs', bombs)] : []),
     ].join(',\n'),
     '    }',
   ].join('\n');

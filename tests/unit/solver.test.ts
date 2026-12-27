@@ -27,7 +27,8 @@ describe('a copy of a round', () => {
       run(round, 200);
     }
     expect(copy.sim.fingerprint()).toBe(original.sim.fingerprint());
-    expect([...copy.sim.coloured]).toEqual([...original.sim.coloured]);
+    expect([...copy.sim.pieces]).toEqual([...original.sim.pieces]);
+    expect([...copy.sim.out]).toEqual([...original.sim.out]);
     expect(copy.sim.tick).toBe(original.sim.tick);
     original.sim.free();
     copy.sim.free();
@@ -56,7 +57,7 @@ describe('solve', () => {
     expect(wins.length).toBeGreaterThan(1);
     expect(endings.length).toBeGreaterThan(wins.length);
 
-    for (const { pulled, inCup, ticks } of wins) {
+    for (const { pulled, inCups, ticks } of wins) {
       const replay = start(10);
       const left = [...pulled];
       while (replay.outcome === 'playing') {
@@ -64,7 +65,7 @@ describe('solve', () => {
         replay.step();
       }
       expect(replay.outcome).toBe('won');
-      expect([replay.inCup, replay.sim.tick]).toEqual([inCup, ticks]);
+      expect([replay.inCups, replay.sim.tick]).toEqual([inCups, ticks]);
       replay.sim.free();
     }
   });

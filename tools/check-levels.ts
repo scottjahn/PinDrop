@@ -24,9 +24,9 @@ try {
     for (const problem of problems) console.log(`       ${problem}`);
     if (problems.length > 0) process.exitCode = 1;
     if (!only) return;
-    for (const { pulled, outcome, inCup, ticks } of solution?.endings ?? []) {
+    for (const { pulled, outcome, inCups, ticks } of solution?.endings ?? []) {
       const pins = pulled.map((pin) => pin + 1).join(' ');
-      console.log(`       pins ${pins.padEnd(8)} ${outcome.padEnd(8)} ${String(inCup).padStart(2)} in cup, ${(ticks / 60).toFixed(1)} s`);
+      console.log(`       pins ${pins.padEnd(8)} ${outcome.padEnd(8)} ${inCups.join(" + ").padStart(2)} in cup, ${(ticks / 60).toFixed(1)} s`);
     }
   });
 } catch (error) {

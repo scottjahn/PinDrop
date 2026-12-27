@@ -13,12 +13,15 @@
   <body data-screen="loading">
     <header>
       <h1 id="title">PinDrop</h1>
-      <p id="count" data-on="game" role="img" aria-label="">
-        <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
-          <path d="M3 5l2.5 15h13L21 5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
-        </svg>
-        <span id="count-text"></span>
-      </p>
+      <div id="counts" data-on="game"></div>
+      <template id="counter">
+        <p role="img">
+          <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+            <path d="M3 5l2.5 15h13L21 5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span></span>
+        </p>
+      </template>
       <div class="buttons">
         <button id="restart" class="round" type="button" aria-label="Restart" title="Restart">
           <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
