@@ -35,7 +35,7 @@ export default defineConfig({
         lang: 'en',
         start_url: '/PinDrop/',
         scope: '/PinDrop/',
-        display: 'standalone',
+        display: 'fullscreen',
         orientation: 'portrait',
         theme_color: '#10242b',
         background_color: '#10242b',
