@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { checkLevel } from '../../src/levels/checkLevel.ts';
 import { LEVELS } from '../../src/levels/levels.ts';
 import { loadPhysics } from '../../src/sim/simulation.ts';
+import { named } from '../named.ts';
 import { ringInPlace, tapPin } from './board.ts';
 
 test.beforeAll(loadPhysics);
@@ -57,8 +58,9 @@ test('losing too many balls ends the level', async ({ page }) => {
 });
 
 test('a blocked pin stays where it is until the way is clear', async ({ page }) => {
-  const [coloured, , lock] = LEVELS[14]!.pins;
-  await page.goto('./#15');
+  const { level, number } = named('after-you');
+  const [coloured, , lock] = level.pins;
+  await page.goto(`./#${number}`);
   await expect.poll(() => ringInPlace(page, coloured!)).toBe(true);
   await tapPin(page, coloured!);
   await page.waitForTimeout(600);
@@ -70,11 +72,12 @@ test('a blocked pin stays where it is until the way is clear', async ({ page }) 
 });
 
 test('a ball in the cup of the other colour loses', async ({ page }) => {
-  await page.goto('./#17');
-  await expect.poll(() => ringInPlace(page, LEVELS[16]!.pins[0]!)).toBe(true);
+  const { level, number } = named('red-and-blue');
+  await page.goto(`./#${number}`);
+  await expect.poll(() => ringInPlace(page, level.pins[0]!)).toBe(true);
   await expect(page.getByRole('img', { name: '0 of 13 balls in the red cup' })).toBeVisible();
-  await tapPin(page, LEVELS[16]!.pins[2]!);
+  await tapPin(page, level.pins[2]!);
   await page.waitForTimeout(700);
-  await tapPin(page, LEVELS[16]!.pins[1]!);
+  await tapPin(page, level.pins[1]!);
   await expect(page.locator('#result-text')).toContainText('other colour');
 });

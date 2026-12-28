@@ -4,6 +4,7 @@ import { Round } from '../../src/sim/round.ts';
 import { loadPhysics } from '../../src/sim/simulation.ts';
 import { DEFAULT_TUNING } from '../../src/sim/tuning.ts';
 import { findHint } from '../../src/ui/hint.ts';
+import { named } from '../named.ts';
 
 beforeAll(loadPhysics);
 
@@ -29,7 +30,7 @@ describe('findHint', () => {
 
   it('says so when a level can no longer be won', async () => {
     // In "After you", greys first loses, but the round goes on until one gets into the cup.
-    const round = new Round(LEVELS[14]!, DEFAULT_TUNING);
+    const round = new Round(named('after-you').level, DEFAULT_TUNING);
     settle(round);
     expect(round.pull(1)).toBe(true);
     expect(await findHint(round, new AbortController().signal)).toBe('hopeless');

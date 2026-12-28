@@ -298,10 +298,27 @@ dialog::before {
   color: var(--muted);
 }
 
-#level-list {
+#level-list h2 {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-block: 18px 8px;
+  font-size: 1.125rem;
+}
+
+#level-list h2:first-child {
+  margin-top: 0;
+}
+
+#level-list h2 small {
+  color: var(--muted);
+}
+
+#level-list ol {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+  grid-template-columns: repeat(5, 1fr);
   gap: 10px;
+  margin: 0;
   padding: 0;
   list-style: none;
 }

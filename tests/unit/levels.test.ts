@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { checkLevel } from '../../src/levels/checkLevel.ts';
 import { readLevels, writeLevels } from '../../src/levels/levelFile.ts';
+import { GROUP_SIZE, GROUPS } from '../../src/levels/levels.ts';
 import type { Level } from '../../src/sim/level.ts';
 import { loadPhysics } from '../../src/sim/simulation.ts';
 
@@ -13,6 +14,18 @@ const levels = readLevels(text);
 describe('levels.json', () => {
   it('is laid out the way the editor saves it', () => {
     expect(writeLevels(levels)).toBe(text);
+  });
+
+  it('fills every group', () => {
+    expect(levels).toHaveLength(GROUPS.length * GROUP_SIZE);
+  });
+
+  it('still has every level that players may have finished', () => {
+    const released =
+      'first-drop two-floors a-touch-of-colour leave-it-be through-the-door trapdoor sandwich meeting-point the-bridge ' +
+      'all-together short-fuse send-a-few hot-floor hot-and-cold after-you in-the-way red-and-blue paint-job ' +
+      'bounce-house pinball side-step taking-turns over-there crossing-over';
+    expect(levels.map(({ id }) => id)).toEqual(expect.arrayContaining(released.split(' ')));
   });
 
   it.each(levels.map((level, i) => ({ number: i + 1, level })))('level $number, $level.name, has no problems', ({ level }) => {

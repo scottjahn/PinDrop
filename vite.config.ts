@@ -1,12 +1,16 @@
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { VitePWA } from 'vite-plugin-pwa';
 import { defineConfig } from 'vitest/config';
 import { levelEditor } from './tools/editor/plugin.ts';
 
+const { version } = JSON.parse(readFileSync(new URL('package.json', import.meta.url), 'utf8')) as { version: string };
+
 export default defineConfig({
   // GitHub Pages serves the game from this folder, so dev and preview use it too.
   base: '/PinDrop/',
   define: {
+    VERSION: JSON.stringify(version),
     BUILD_ID: JSON.stringify(process.env.GITHUB_SHA?.slice(0, 7) ?? 'local'),
   },
   build: {
@@ -41,9 +45,28 @@ export default defineConfig({
           { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
           { src: 'icons/maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
+        // Shown when the game is about to be installed. See tools/screenshots.mjs.
+        screenshots: [
+          ...['Pull the pins in the right order', 'Sixty levels in six groups', 'Bombs, lava, portals and more'].map(
+            (label, i) => ({
+              src: `screenshots/phone-${i + 1}.jpg`,
+              sizes: '1080x2160',
+              type: 'image/jpeg',
+              form_factor: 'narrow' as const,
+              label,
+            }),
+          ),
+          {
+            src: 'screenshots/desktop.jpg',
+            sizes: '1280x800',
+            type: 'image/jpeg',
+            form_factor: 'wide',
+            label: 'Plays on a computer too',
+          },
+        ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,png,svg,woff2}'],
+        globPatterns: ['**/*.{js,css,html,png,svg,txt,woff2}'],
         cleanupOutdatedCaches: true,
         // Files over the limit are left out of offline play, and the physics engine is 3.4 MB.
         maximumFileSizeToCacheInBytes: 5_000_000,
@@ -52,5 +75,7 @@ export default defineConfig({
   ],
   test: {
     include: ['tests/unit/**/*.test.ts'],
+    // The biggest levels have a hundred ways to play them, and other work may be going on too.
+    testTimeout: 30_000,
   },
 });

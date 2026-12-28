@@ -10,6 +10,7 @@ import { Clatter } from '../../src/sound/clatter.ts';
 import { makeSound, SAMPLE_RATE, SOUND_NAMES, type SoundName } from '../../src/sound/samples.ts';
 import type { Playing } from '../../src/sound/speaker.ts';
 import { Feedback } from '../../src/ui/feedback.ts';
+import { named } from '../named.ts';
 
 beforeAll(loadPhysics);
 
@@ -62,11 +63,11 @@ describe('Clatter', () => {
 });
 
 /** Plays the shortest way to win a level, and notes what would be heard and felt. */
-function listenTo(index: number) {
+function listenTo(id: string) {
   const heard: ({ name: SoundName } & Playing)[] = [];
   const felt: (number | number[])[] = [];
   const feedback = new Feedback({ play: (name, how) => void heard.push({ name, ...how }) }, (pattern) => void felt.push(pattern));
-  const round = new Round(LEVELS[index]!, DEFAULT_TUNING);
+  const round = new Round(named(id).level, DEFAULT_TUNING);
   const { pulled, pullTicks } = solve(round.fork()).shortest!;
   feedback.start(round.sim);
   while (round.outcome === 'playing') {
@@ -83,7 +84,7 @@ function listenTo(index: number) {
 
 describe('Feedback', () => {
   it('climbs a scale while the cup fills, and ends with a tune', () => {
-    const { heard, felt, names } = listenTo(0);
+    const { heard, felt, names } = listenTo('first-drop');
     expect(names.filter((name) => name === 'pull')).toHaveLength(1);
     expect(names).toContain('knock');
     const notes = heard.filter(({ name }) => name === 'land').map(({ pitch }) => pitch!);
@@ -95,11 +96,11 @@ describe('Feedback', () => {
   });
 
   it.each([
-    ['colour', 2],
-    ['warp', 22],
-    ['bump', 19],
-  ] as const)('lets %s be heard, but not all the time', (sound, level) => {
-    const { names } = listenTo(level);
+    ['colour', 'a-touch-of-colour'],
+    ['warp', 'over-there'],
+    ['bump', 'pinball'],
+  ] as const)('lets %s be heard, but not all the time', (sound, id) => {
+    const { names } = listenTo(id);
     const count = names.filter((name) => name === sound).length;
     expect(count).toBeGreaterThan(0);
     expect(count).toBeLessThan(80);

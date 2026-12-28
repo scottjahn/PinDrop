@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import { LEVELS } from '../../src/levels/levels.ts';
+import { named } from '../named.ts';
 import { ringInPlace } from './board.ts';
 
 const heading = (page: Page) => page.getByRole('heading', { level: 1 });
@@ -124,14 +125,46 @@ test('the game can be played with the keyboard alone, and remembers it', async (
   await expect(heading(again)).toHaveText('PinDrop');
 });
 
+test('levels come in groups that show how much is done', async ({ page }) => {
+  await finishFirst(page, 13);
+  await page.goto('./#levels');
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText([
+    'First pulls 10 of 10',
+    'Bombs and lava 3 of 10',
+    'Locks and colours',
+    'Bumpers and platforms',
+    'Portals',
+    'All at once',
+  ]);
+  await expect(page.locator('#level-list a')).toHaveCount(LEVELS.length);
+  await expect(page.locator('#level-list [aria-current]')).toHaveText('14');
+
+  // Far down the list, the next level is still in view.
+  await page.evaluate((ids) => {
+    localStorage.setItem('pindrop', JSON.stringify({ version: 1, best: Object.fromEntries(ids.map((id) => [id, 25])) }));
+  }, LEVELS.slice(0, 57).map(({ id }) => id));
+  await page.reload();
+  await expect(page.locator('#level-list [aria-current]')).toHaveText('58');
+  await expect(page.locator('#level-list [aria-current]')).toBeInViewport({ ratio: 1 });
+});
+
+test('the licences can be read, and lead back to the game', async ({ page }) => {
+  await page.goto('./#settings');
+  await page.getByRole('link', { name: 'Open source licences' }).click();
+  await expect(page.getByText('Rapier, the physics engine')).toBeVisible();
+  await page.goBack();
+  await expect(heading(page)).toHaveText('Settings');
+});
+
 test('hints mark the right pin, and say when it is too late', async ({ page }) => {
   await page.goto('./#4');
   await expect.poll(() => ringInPlace(page, LEVELS[3]!.pins[0]!)).toBe(true);
   await page.getByRole('button', { name: 'Hint' }).click();
   await expect(page.locator('#spoken')).toContainText(/Pull pin \d of \d/);
 
-  await page.goto('./#15');
-  await expect(heading(page)).toHaveText('Level 15');
+  const { number } = named('after-you');
+  await page.goto(`./#${number}`);
+  await expect(heading(page)).toHaveText(`Level ${number}`);
   await page.waitForTimeout(1500);
   // The greys, which are lowest, and then a hint while they are still falling.
   await page.keyboard.press('ArrowUp');

@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { named } from '../named.ts';
 
 /** The colour strength of the pixel in the middle of the canvas: 255 once the board is drawn. */
 function middlePixel(page: Page): Promise<number | undefined> {
@@ -13,7 +14,7 @@ const SCREENS = [
   ['the list of levels', '#levels'],
   ['settings', '#settings'],
   ['a level with a hint', '#3'],
-  ['two cups', '#18'],
+  ['two cups', `#${named('paint-job').number}`],
   ['the physics test', '#test'],
 ] as const;
 

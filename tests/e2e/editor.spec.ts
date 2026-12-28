@@ -95,12 +95,12 @@ test('a new level can be made, checked, played and saved', async ({ page }) => {
 test('every kind of piece can be added', async ({ page }) => {
   const report = page.locator('#report');
   await page.getByRole('button', { name: 'New', exact: true }).click();
-  await page.getByRole('button', { name: 'Lava' }).click();
+  await page.getByRole('button', { name: 'Lava', exact: true }).click();
   await expect(page.locator('#item-title')).toHaveText('Lava 1');
-  await page.getByRole('button', { name: 'Bomb' }).click();
+  await page.getByRole('button', { name: 'Bomb', exact: true }).click();
   await expect(page.locator('#item-title')).toHaveText('Bomb 1');
   for (const kind of ['Bumper', 'Platform', 'Portal']) {
-    await page.getByRole('button', { name: kind }).click();
+    await page.getByRole('button', { name: kind, exact: true }).click();
     await expect(page.locator('#item-title')).toHaveText(`${kind} 1`);
   }
   await page.getByRole('button', { name: 'Second cup' }).click();

@@ -13,7 +13,7 @@ import { deviceStorage, Save } from './ui/save.ts';
 import { Stage } from './ui/stage.ts';
 
 const status = find('status', HTMLElement);
-find('build', HTMLElement).textContent = BUILD_ID;
+find('build', HTMLElement).textContent = `${VERSION} (${BUILD_ID})`;
 
 try {
   await loadPhysics();

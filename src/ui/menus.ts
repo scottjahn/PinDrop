@@ -1,4 +1,4 @@
-import { LEVELS } from '../levels/levels.ts';
+import { GROUP_SIZE, GROUPS, LEVELS } from '../levels/levels.ts';
 import { find, isOn, onClick, showScreen } from './dom.ts';
 import { moveFocus } from './menuKeys.ts';
 import { nextLevel, type Save } from './save.ts';
@@ -29,7 +29,7 @@ export class Menus {
   readonly #options: MenuOptions;
   readonly #play = find('play', HTMLAnchorElement);
   readonly #progress = find('progress', HTMLElement);
-  readonly #list = find('level-list', HTMLOListElement);
+  readonly #list = find('level-list', HTMLElement);
   /** The same setting can have a switch in more than one place. */
   readonly #switches = [...document.querySelectorAll<HTMLInputElement>('input[data-setting]')];
   readonly #eraseCheck = find('erase-check', HTMLDialogElement);
@@ -68,10 +68,12 @@ export class Menus {
     const first = !document.body.dataset.screen || document.body.dataset.screen === 'loading';
     showScreen(menu);
     this.refresh();
+    const next = this.#list.querySelector<HTMLElement>('[aria-current]');
+    if (menu === 'levels') next?.scrollIntoView({ block: 'nearest' });
     // Gives the keyboard somewhere to start. Not on arrival, when nobody has pressed anything yet.
     if (first) return;
     if (menu === 'home') this.#play.focus();
-    if (menu === 'levels') this.#list.querySelector<HTMLElement>('[aria-current]')?.focus();
+    if (menu === 'levels') next?.focus();
     if (menu === 'settings') find('settings', HTMLElement).querySelector<HTMLElement>('.back')?.focus();
   }
 
@@ -87,13 +89,31 @@ export class Menus {
     this.#progress.textContent = done === 0 ? '' : finished ? `All ${done} levels done` : `${done} of ${LEVELS.length} levels done`;
     this.#showSettings();
     find('erase', HTMLButtonElement).disabled = done === 0;
-    this.#list.replaceChildren(...LEVELS.map((_, i) => this.#levelTile(i, i === next)));
+    this.#list.replaceChildren(...GROUPS.flatMap((name, i) => this.#levelGroup(name, i * GROUP_SIZE, next)));
   }
 
   #showSettings(): void {
     const { save } = this.#options;
     const values: Record<string, boolean> = { ...save.settings, lessMotion: wantsLessMotion(save) };
     for (const input of this.#switches) input.checked = values[input.dataset.setting!]!;
+  }
+
+  /** A heading with how much of the group is done, and its levels. */
+  #levelGroup(name: string, first: number, next: number): HTMLElement[] {
+    const { save } = this.#options;
+    const levels = LEVELS.slice(first, first + GROUP_SIZE);
+    const done = levels.filter(({ id }) => save.best(id) !== undefined).length;
+    const heading = document.createElement('h2');
+    heading.textContent = name;
+    if (done > 0) {
+      const count = document.createElement('small');
+      count.textContent = `${done} of ${levels.length}`;
+      heading.append(' ', count);
+    }
+    const list = document.createElement('ol');
+    list.start = first + 1;
+    list.append(...levels.map((_, i) => this.#levelTile(first + i, first + i === next)));
+    return [heading, list];
   }
 
   #levelTile(index: number, isNext: boolean): HTMLLIElement {

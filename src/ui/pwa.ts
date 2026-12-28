@@ -1,5 +1,12 @@
 import { registerSW } from 'virtual:pwa-register';
 
+/**
+ * Shortly after a first tap Chrome gets the icon, probably to see whether the game can be installed.
+ * When that comes just as the old version is stopping, Chrome starts it again and leaves the new one
+ * waiting. So this waits until that is over, in milliseconds.
+ */
+const AFTER_TAP = 500;
+
 /** Sets up offline play, and offers a new version instead of switching to it mid-game. */
 export function startPwa(status: HTMLElement, updateButton: HTMLButtonElement): void {
   const applyUpdate = registerSW({
@@ -23,7 +30,7 @@ export function startPwa(status: HTMLElement, updateButton: HTMLButtonElement): 
 
   updateButton.addEventListener('click', () => {
     updateButton.disabled = true;
-    void applyUpdate();
+    setTimeout(() => void applyUpdate(), AFTER_TAP);
   });
 
   // Resolves once every file is cached, on the first visit and on later ones.

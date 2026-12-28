@@ -55,8 +55,17 @@ test('offers a new version, and switches only when asked', async ({ page }) => {
     await expect(update).toBeVisible();
     await expect(page).toHaveTitle('PinDrop');
 
+    // Chrome gets the icon shortly after a tap. Doing so all the time makes sure that it is never
+    // at a moment that leaves the new version waiting.
+    await page.evaluate(() => {
+      addEventListener('click', () => {
+        for (let time = 0; time <= 100; time += 10) {
+          setTimeout(() => void fetch('icons/icon-192.png').catch(() => {}), time);
+        }
+      });
+    });
     await update.click();
-    await expect(page).toHaveTitle('PinDrop Two');
+    await expect(page).toHaveTitle('PinDrop Two', { timeout: 15_000 });
     await expect(update).toBeHidden();
   } finally {
     await server.close();
@@ -64,10 +73,10 @@ test('offers a new version, and switches only when asked', async ({ page }) => {
   }
 });
 
-test('Chrome accepts it as an installable app', async ({ baseURL }) => {
+test('Chrome accepts it as an installable app', async ({ baseURL, channel }) => {
   // Chrome refuses to install from a private window, which is what tests normally use.
   const profile = await mkdtemp(join(tmpdir(), 'pindrop-'));
-  const context = await chromium.launchPersistentContext(profile, { channel: 'chrome' });
+  const context = await chromium.launchPersistentContext(profile, { channel });
   try {
     const page = await context.newPage();
     await page.goto(baseURL!);
@@ -80,8 +89,9 @@ test('Chrome accepts it as an installable app', async ({ baseURL }) => {
     const { installabilityErrors } = await devtools.send('Page.getInstallabilityErrors');
     expect(installabilityErrors).toEqual([]);
 
-    const icons = (JSON.parse(manifest.data!) as { icons: { src: string; sizes: string }[] }).icons;
-    for (const { src, sizes } of icons) {
+    type Pictures = { src: string; sizes: string }[];
+    const { icons, screenshots } = JSON.parse(manifest.data!) as { icons: Pictures; screenshots: Pictures };
+    for (const { src, sizes } of [...icons, ...screenshots]) {
       const actual = await page.evaluate(async (address) => {
         const image = new Image();
         image.src = address;
