@@ -190,6 +190,120 @@ describe('bombs', () => {
   });
 });
 
+/** How high a ball bounces when it is dropped straight down. */
+const bounceFrom = (layout: Partial<Layout>): number => {
+  let landed = false;
+  let highest = Infinity;
+  const piles = [{ left: 4.03, right: 5, floor: 4, count: 1 }];
+  run({ piles, ...layout }, 120, (sim) => {
+    const y = sim.positions[1]!;
+    landed ||= y > 8;
+    if (landed) highest = Math.min(highest, y);
+  }).free();
+  return highest;
+};
+
+describe('bumpers', () => {
+  it('send a ball back higher than a floor does', () => {
+    const [x] = [4.03 + 0.22 * 2.04 * 0.55];
+    const offFloor = bounceFrom({ walls: [[[2, 9], [7, 9]]] });
+    const offBumper = bounceFrom({ bumpers: [[x, 9]] });
+    expect(offFloor).toBeGreaterThan(7.5);
+    expect(offBumper).toBeLessThan(5);
+  });
+
+  it('light up when they are hit', () => {
+    const sim = run({ bumpers: [[4.5, 9]], piles: [{ left: 4, right: 5, floor: 4, count: 1 }] }, 100);
+    expect(sim.effects.map(({ kind }) => kind)).toContain('bump');
+    sim.free();
+  });
+});
+
+describe('platforms', () => {
+  const pins = [
+    { tip: [1, 1], handle: [2, 1] },
+    { tip: [7, 1], handle: [8, 1] },
+  ] as const;
+  const platforms = [{ ends: [[2, 8], [4, 8]], shift: [3, 0] }] as const;
+
+  it('move to their other place and back, one move for each pull', () => {
+    const sim = run({ pins, platforms }, 30);
+    expect(sim.shift).toBe(0);
+    sim.pull(0);
+    for (let i = 0; i < 30; i++) sim.step();
+    expect(sim.shift).toBe(1);
+    sim.pull(1);
+    for (let i = 0; i < 30; i++) sim.step();
+    expect(sim.shift).toBe(0);
+    sim.free();
+  });
+
+  it('do not move for a pin that is blocked', () => {
+    const wall = { tip: [3.5, 0.5], handle: [3.5, 2] } as const;
+    const sim = run({ pins: [{ tip: [1, 1], handle: [2.4, 1] }, wall], platforms }, 1);
+    expect(sim.pull(0)).toBe(false);
+    for (let i = 0; i < 30; i++) sim.step();
+    expect(sim.shift).toBe(0);
+    sim.free();
+  });
+
+  it('stop what falls on them, only where they are', () => {
+    const pile = [{ left: 2.4, right: 3.6, floor: 5, count: 2 }];
+    const under = run({ pins, platforms, piles: pile }, 90);
+    expect([...under.out]).toEqual([0, 0]);
+    under.free();
+    const away = new Simulation({ ...nothing, pins, platforms, piles: pile }, DEFAULT_TUNING);
+    away.pull(0);
+    for (let i = 0; i < 90; i++) away.step();
+    expect([...away.out]).toEqual([1, 1]);
+    away.free();
+  });
+});
+
+describe('portals', () => {
+  const portals = [[[2, 8], [7, 4]]] as const;
+  const piles = [{ left: 1.8, right: 2.8, floor: 5, count: 1 }];
+
+  it('bring a ball out of the other end at the same speed, and only once', () => {
+    let largest = 0;
+    let speedBefore = 0;
+    let speedAfter = 0;
+    const sim = run({ portals, piles }, 60, (now) => {
+      const speed = now.largestMove();
+      if (now.effects.length === 0) speedBefore = speed;
+      else if (speedAfter === 0) speedAfter = speed;
+      largest = Math.max(largest, speed);
+    });
+    expect(sim.effects.map(({ kind }) => kind)).toEqual(['warp']);
+    expect(sim.positions[0]).toBeCloseTo(7, 0);
+    expect(speedAfter - speedBefore).toBeCloseTo(26 / 3600, 3);
+    // It never looks as if the ball flew across the board.
+    expect(largest).toBeLessThan(0.5);
+    sim.free();
+  });
+
+  it('work in both directions', () => {
+    const sim = run({ portals, piles: [{ left: 6.8, right: 7.8, floor: 2, count: 1 }] }, 40);
+    expect(sim.positions[0]).toBeCloseTo(2, 0);
+    expect(sim.positions[1]).toBeGreaterThan(8);
+    sim.free();
+  });
+
+  it('are copied with the balls that are inside them', () => {
+    const sim = run({ portals, piles }, 28);
+    while (sim.effects.length === 0) sim.step();
+    const copy = sim.fork();
+    for (let i = 0; i < 40; i++) {
+      sim.step();
+      copy.step();
+    }
+    expect(copy.fingerprint()).toBe(sim.fingerprint());
+    expect(copy.effects).toHaveLength(1);
+    copy.free();
+    sim.free();
+  });
+});
+
 describe('blocked pins', () => {
   const across = { tip: [2, 5], handle: [5, 5] } as const;
   const inFront = { tip: [6.5, 7], handle: [6.5, 3] } as const;

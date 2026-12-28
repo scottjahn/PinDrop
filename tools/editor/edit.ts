@@ -1,12 +1,14 @@
 import { BOARD } from '../../src/sim/board.ts';
-import { gapToLine, gapToPath } from '../../src/sim/geometry.ts';
-import { BOMB_RADIUS, type Cup, type Level, layOutPile, type Pile, type Point } from '../../src/sim/level.ts';
+import { distance, gapToPath } from '../../src/sim/geometry.ts';
+import {
+  BOMB_RADIUS, BUMPER_RADIUS, type Cup, type Level, layOutPile, type Pile, type Platform, type Point, PORTAL_RADIUS,
+} from '../../src/sim/level.ts';
 import { DEFAULT_TUNING } from '../../src/sim/tuning.ts';
 
 // Changes to a level, as plain functions. Each returns a new level and leaves the old one alone,
 // which is what makes undo simple.
 
-export type Kind = 'wall' | 'lava' | 'pin' | 'pile' | 'bomb' | 'cup';
+export type Kind = 'wall' | 'lava' | 'pin' | 'pile' | 'bomb' | 'cup' | 'bumper' | 'platform' | 'portal';
 
 export interface Item {
   readonly kind: Kind;
@@ -18,12 +20,23 @@ export function sameItem(a: Item | undefined, b: Item | undefined): boolean {
   return a?.kind === b?.kind && a?.index === b?.index;
 }
 
-/** The points that can be dragged. A pile has the two ends of its floor. */
+/**
+ * The points that can be dragged. A pile has the two ends of its floor, and a platform its own two
+ * ends and the middle of the place it moves to.
+ */
 export function pointsOf(level: Level, { kind, index }: Item): readonly Point[] {
   if (kind === 'cup') return level.cups[index]?.outline ?? [];
   if (kind === 'wall') return level.walls[index] ?? [];
   if (kind === 'lava') return level.lava?.[index] ?? [];
   if (kind === 'bomb') return level.bombs?.slice(index, index + 1) ?? [];
+  if (kind === 'bumper') return level.bumpers?.slice(index, index + 1) ?? [];
+  if (kind === 'portal') return level.portals?.[index] ?? [];
+  if (kind === 'platform') {
+    const platform = level.platforms?.[index];
+    if (!platform) return [];
+    const [x, y] = middle(platform.ends);
+    return [...platform.ends, [tidy(x + platform.shift[0]), tidy(y + platform.shift[1])]];
+  }
   if (kind === 'pin') {
     const pin = level.pins[index];
     return pin ? [pin.tip, pin.handle] : [];
@@ -38,7 +51,15 @@ export function withPoints(level: Level, item: Item, points: readonly Point[]): 
   if (kind === 'wall') return { ...level, walls: level.walls.with(index, points) };
   if (kind === 'lava') return { ...level, lava: level.lava!.with(index, points) };
   if (kind === 'bomb') return { ...level, bombs: level.bombs!.with(index, points[0]!) };
+  if (kind === 'bumper') return { ...level, bumpers: level.bumpers!.with(index, points[0]!) };
   const [first, second] = [points[0]!, points[1]!];
+  if (kind === 'portal') return { ...level, portals: level.portals!.with(index, [first, second]) };
+  if (kind === 'platform') {
+    const [x, y] = middle([first, second]);
+    const [toX, toY] = points[2]!;
+    const platform: Platform = { ends: [first, second], shift: [tidy(toX - x), tidy(toY - y)] };
+    return { ...level, platforms: level.platforms!.with(index, platform) };
+  }
   if (kind === 'pin') return { ...level, pins: level.pins.with(index, { tip: first, handle: second }) };
   const pile = level.piles[index]!;
   return withPile(level, index, {
@@ -76,6 +97,18 @@ export function addItem(level: Level, kind: Kind): { level: Level; item: Item } 
     const bombs = [...(level.bombs ?? []), [4.5, 7] as const];
     return { level: { ...level, bombs }, item: { kind, index: bombs.length - 1 } };
   }
+  if (kind === 'bumper') {
+    const bumpers = [...(level.bumpers ?? []), [4.5, 10] as const];
+    return { level: { ...level, bumpers }, item: { kind, index: bumpers.length - 1 } };
+  }
+  if (kind === 'platform') {
+    const platforms = [...(level.platforms ?? []), { ends: [[2.5, 11], [4.5, 11]], shift: [2.5, 0] } as const];
+    return { level: { ...level, platforms }, item: { kind, index: platforms.length - 1 } };
+  }
+  if (kind === 'portal') {
+    const portals = [...(level.portals ?? []), [[1.5, 11], [7.5, 11]] as const];
+    return { level: { ...level, portals }, item: { kind, index: portals.length - 1 } };
+  }
   if (kind === 'wall') {
     const wall: Point[] = [[3.5, 7], [5.5, 8]];
     return { level: { ...level, walls: [...level.walls, wall] }, item: { kind, index: level.walls.length } };
@@ -94,6 +127,9 @@ export function removeItem(level: Level, { kind, index }: Item): Level {
   if (kind === 'pile') return { ...level, piles: level.piles.toSpliced(index, 1) };
   if (kind === 'lava') return { ...level, lava: level.lava?.toSpliced(index, 1) };
   if (kind === 'bomb') return { ...level, bombs: level.bombs?.toSpliced(index, 1) };
+  if (kind === 'bumper') return { ...level, bumpers: level.bumpers?.toSpliced(index, 1) };
+  if (kind === 'platform') return { ...level, platforms: level.platforms?.toSpliced(index, 1) };
+  if (kind === 'portal') return { ...level, portals: level.portals?.toSpliced(index, 1) };
   // A level always has a cup, and one on its own needs no colour.
   if (level.cups.length === 1) return level;
   const cups = level.cups.toSpliced(index, 1);
@@ -144,6 +180,10 @@ export function splitLongest(points: readonly Point[]): Point[] {
   return points.toSpliced(at + 1, 0, [tidy((from[0] + to[0]) / 2), tidy((from[1] + to[1]) / 2)]);
 }
 
+function middle([[x1, y1], [x2, y2]]: readonly [Point, Point]): Point {
+  return [(x1 + x2) / 2, (y1 + y2) / 2];
+}
+
 export function snap(value: number, step: number): number {
   return tidy(Math.round(value / step) * step);
 }
@@ -176,16 +216,24 @@ export function pileBox(pile: Pile): Box {
 export function findItem(level: Level, [x, y]: Point, reach: number): Item | undefined {
   const lines: Item[] = [
     ...level.pins.map((_, index) => ({ kind: 'pin', index }) as const),
+    ...(level.platforms ?? []).map((_, index) => ({ kind: 'platform', index }) as const),
     ...level.walls.map((_, index) => ({ kind: 'wall', index }) as const),
     ...(level.lava ?? []).map((_, index) => ({ kind: 'lava', index }) as const),
     ...level.cups.map((_, index) => ({ kind: 'cup', index }) as const),
   ];
-  const bomb = (level.bombs ?? []).findIndex((at) => gapToLine([x, y], at, at) <= BOMB_RADIUS);
+  const touches = (radius: number) => (at: Point) => distance([x, y], at) <= radius;
+  const bomb = (level.bombs ?? []).findIndex(touches(BOMB_RADIUS));
   if (bomb !== -1) return { kind: 'bomb', index: bomb };
+  const bumper = (level.bumpers ?? []).findIndex(touches(BUMPER_RADIUS));
+  if (bumper !== -1) return { kind: 'bumper', index: bumper };
+  const portal = (level.portals ?? []).findIndex((ends) => ends.some(touches(PORTAL_RADIUS)));
+  if (portal !== -1) return { kind: 'portal', index: portal };
   let nearest: Item | undefined;
   let best = reach;
   for (const item of lines) {
-    const gap = gapToPath([x, y], pointsOf(level, item));
+    // The third point of a platform is only where it goes.
+    const points = item.kind === 'platform' ? pointsOf(level, item).slice(0, 2) : pointsOf(level, item);
+    const gap = gapToPath([x, y], points);
     if (gap < best) {
       best = gap;
       nearest = item;

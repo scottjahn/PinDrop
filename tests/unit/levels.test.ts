@@ -59,6 +59,14 @@ describe('checkLevel', () => {
     ]);
   });
 
+  it('checks bumpers, platforms and portals too', () => {
+    expect(problemsWith({ bumpers: [[4.5, 4]], platforms: [{ ends: [[3, 8], [5, 8]], shift: [1, 0] }], portals: [[[1, 1], [2, 1]]] })).toEqual([
+      'The ends of portal 1 are too close together',
+      'Pile 1 overlaps bumper 1',
+      'Pile 2 overlaps platform 1',
+    ]);
+  });
+
   it('names what overlaps or sticks out, and does not try to play it', () => {
     const { pins, piles } = good;
     const report = checkLevel({

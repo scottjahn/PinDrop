@@ -1,4 +1,4 @@
-import type { Colour, Cup, Level, Pile, PinSpec, Point } from '../sim/level.ts';
+import type { Colour, Cup, Level, Pile, PinSpec, Platform, Point } from '../sim/level.ts';
 
 /** Collects what is wrong with a file, so that everything can be fixed in one go. */
 class Reader {
@@ -67,6 +67,17 @@ class Reader {
 
   line = (value: unknown, where: string): Point[] => this.list(value, where, 2, this.point);
 
+  pair = (value: unknown, where: string): readonly [Point, Point] => {
+    const points = this.list(value, where, 2, this.point);
+    if (points.length > 2) this.fail(where, 'must have only 2');
+    return [points[0] ?? [0, 0], points[1] ?? [0, 0]];
+  };
+
+  platform = (value: unknown, where: string): Platform => {
+    const { ends, shift } = this.object(value, where, ['ends', 'shift']);
+    return { ends: this.pair(ends, `${where}.ends`), shift: this.point(shift, `${where}.shift`) };
+  };
+
   pin = (value: unknown, where: string): PinSpec => {
     const { tip, handle } = this.object(value, where, ['tip', 'handle']);
     return { tip: this.point(tip, `${where}.tip`), handle: this.point(handle, `${where}.handle`) };
@@ -110,7 +121,8 @@ class Reader {
     const name = (value as { name?: unknown } | null)?.name;
     const where = typeof name === 'string' && name ? `Level "${name}":` : `${position}:`;
     const raw = this.object(value, where, [
-      'id', 'name', 'hint', 'cannotLose', 'walls', 'lava', 'cups', 'pins', 'piles', 'bombs',
+      'id', 'name', 'hint', 'cannotLose', 'walls', 'lava', 'cups', 'pins', 'piles', 'bombs', 'bumpers',
+      'platforms', 'portals',
     ]);
     const id = this.text(raw.id, `${where} id`);
     if (id && !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(id)) {
@@ -119,6 +131,9 @@ class Reader {
     const hint = this.optional(raw.hint, (text) => this.text(text, `${where} hint`));
     const lava = this.optional(raw.lava, (lines) => this.list(lines, `${where} lava`, 0, this.line));
     const bombs = this.optional(raw.bombs, (points) => this.list(points, `${where} bombs`, 0, this.point));
+    const bumpers = this.optional(raw.bumpers, (points) => this.list(points, `${where} bumpers`, 0, this.point));
+    const platforms = this.optional(raw.platforms, (all) => this.list(all, `${where} platforms`, 0, this.platform));
+    const portals = this.optional(raw.portals, (pairs) => this.list(pairs, `${where} portals`, 0, this.pair));
     const cannotLose = this.optional(raw.cannotLose, (flag) => this.flag(flag, `${where} cannotLose`));
     return {
       id,
@@ -131,6 +146,9 @@ class Reader {
       pins: this.list(raw.pins, `${where} pins`, 1, this.pin),
       piles: this.list(raw.piles, `${where} piles`, 1, this.pile),
       ...(bombs?.length && { bombs }),
+      ...(bumpers?.length && { bumpers }),
+      ...(platforms?.length && { platforms }),
+      ...(portals?.length && { portals }),
     };
   };
 }
@@ -159,7 +177,8 @@ export function writeLevels(levels: readonly Level[]): string {
   return `{\n  "levels": [\n${levels.map(writeLevel).join(',\n')}\n  ]\n}\n`;
 }
 
-function writeLevel({ id, name, hint, cannotLose, walls, lava, cups, pins, piles, bombs }: Level): string {
+function writeLevel(level: Level): string {
+  const { id, name, hint, cannotLose, walls, lava, cups, pins, piles, bombs, bumpers, platforms, portals } = level;
   return [
     '    {',
     [
@@ -173,6 +192,9 @@ function writeLevel({ id, name, hint, cannotLose, walls, lava, cups, pins, piles
       list('pins', pins),
       list('piles', piles),
       ...(bombs?.length ? [field('bombs', bombs)] : []),
+      ...(bumpers?.length ? [field('bumpers', bumpers)] : []),
+      ...(platforms?.length ? [list('platforms', platforms)] : []),
+      ...(portals?.length ? [list('portals', portals)] : []),
     ].join(',\n'),
     '    }',
   ].join('\n');

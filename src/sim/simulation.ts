@@ -2,8 +2,8 @@ import RAPIER from '@dimforge/rapier2d-deterministic-compat';
 import { BOARD } from './board.ts';
 import { distance, gapBetweenLines, gapToPath } from './geometry.ts';
 import {
-  BLAST_RADIUS, BOMB_RADIUS, CUP_RADIUS, LAVA_RADIUS, type Layout, layOutPile, type Pile, PIN_RADIUS, type PinSpec,
-  type Point, RING_RADIUS, WALL_RADIUS,
+  BLAST_RADIUS, BOMB_RADIUS, BUMPER_RADIUS, CUP_RADIUS, LAVA_RADIUS, type Layout, layOutPile, type Pile, PIN_RADIUS,
+  type PinSpec, PLATFORM_RADIUS, type Point, PORTAL_RADIUS, RING_RADIUS, WALL_RADIUS,
 } from './level.ts';
 import type { Tuning } from './tuning.ts';
 
@@ -11,6 +11,14 @@ export const TICKS_PER_SECOND = 60;
 
 /** Ticks a pin takes to reach full speed, so that it does not jerk the balls. */
 const PIN_RAMP_TICKS = 5;
+
+/** Ticks a platform takes to reach its other place. */
+const SHIFT_TICKS = 18;
+
+/** Above 1, so balls leave a bumper faster than they came. */
+const BUMPER_BOUNCE = 1.25;
+/** Ticks before the same bumper lights up again. */
+const BUMP_PAUSE = 6;
 
 /** Pieces this far outside the board are out of play. */
 const OUT_MARGIN = 1;
@@ -38,9 +46,14 @@ export interface Pin extends PinSpec {
 
 /** Something to show on the board, where and when it happened. */
 export interface Effect {
-  readonly kind: 'blast' | 'burn';
+  readonly kind: 'blast' | 'burn' | 'bump' | 'warp';
   readonly at: Point;
   readonly tick: number;
+}
+
+interface PlatformBody {
+  readonly body: RAPIER.RigidBody;
+  readonly centre: Point;
 }
 
 interface PinBody {
@@ -67,11 +80,20 @@ export class Simulation {
   /** For each piece, 1 once it has left the board or been destroyed. */
   readonly out: Uint8Array;
   readonly effects: Effect[] = [];
+  /** Where the platforms are, from 0 at their first place to 1 at their other one. */
+  shift = 0;
+  previousShift = 0;
   tick = 0;
 
   readonly #world: RAPIER.World;
   readonly #bodies: RAPIER.RigidBody[];
   readonly #pinBodies: PinBody[];
+  readonly #platformBodies: PlatformBody[];
+  /** Whether the platforms are at their other place, or on the way there. */
+  #shifted = false;
+  #shiftTicks = 0;
+  /** For each piece, 1 while it is in a portal it came out of, so that it does not go back in. */
+  readonly #arrived: Uint8Array;
   readonly #scratch = { x: 0, y: 0 };
 
   /** Copies `source` as it stands if there is one, and otherwise sets up the layout afresh. */
@@ -87,12 +109,21 @@ export class Simulation {
         // A pin that is out has no body left to look up, and nothing uses it again.
         body: pin.removed ? pin.body : world.getRigidBody(pin.body.handle),
       }));
+      this.#platformBodies = source.#platformBodies.map((platform) => ({
+        ...platform,
+        body: world.getRigidBody(platform.body.handle),
+      }));
       this.pins = source.pins.map((pin) => ({ ...pin }));
       this.positions = source.positions.slice();
       this.previousPositions = source.previousPositions.slice();
       this.pieces = source.pieces.slice();
       this.out = source.out.slice();
       this.effects.push(...source.effects);
+      this.shift = source.shift;
+      this.previousShift = source.previousShift;
+      this.#shifted = source.#shifted;
+      this.#shiftTicks = source.#shiftTicks;
+      this.#arrived = source.#arrived.slice();
       this.tick = source.tick;
       return;
     }
@@ -102,20 +133,27 @@ export class Simulation {
 
     for (const wall of layout.walls) this.#addLine(wall, WALL_RADIUS);
     for (const { outline } of layout.cups) this.#addLine(outline, CUP_RADIUS);
+    for (const [x, y] of layout.bumpers ?? []) {
+      this.#world.createCollider(
+        RAPIER.ColliderDesc.ball(BUMPER_RADIUS)
+          .setTranslation(x, y)
+          .setFriction(this.tuning.friction)
+          .setRestitution(BUMPER_BOUNCE)
+          .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max),
+      );
+    }
 
     this.pins = layout.pins.map(({ tip, handle }) => {
       const length = distance(tip, handle);
       const direction = [(handle[0] - tip[0]) / length, (handle[1] - tip[1]) / length] as const;
       return { tip, handle, length, direction, pulled: false, travel: 0, previousTravel: 0 };
     });
-    this.#pinBodies = this.pins.map(({ tip, handle }) => {
-      const centre = [(tip[0] + handle[0]) / 2, (tip[1] + handle[1]) / 2] as const;
-      const body = this.#world.createRigidBody(
-        RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(...centre).setRotation(angle(tip, handle)),
-      );
-      this.#world.createCollider(this.#surface(rod(tip, handle, PIN_RADIUS)), body);
-      return { body, centre, speed: 0, removed: false };
-    });
+    this.#pinBodies = this.pins.map(({ tip, handle }) => ({
+      ...this.#addMovingRod(tip, handle, PIN_RADIUS),
+      speed: 0,
+      removed: false,
+    }));
+    this.#platformBodies = (layout.platforms ?? []).map(({ ends }) => this.#addMovingRod(...ends, PLATFORM_RADIUS));
 
     const pieces = [
       ...layout.piles.flatMap((pile) =>
@@ -125,6 +163,7 @@ export class Simulation {
     ];
     this.pieces = Uint8Array.from(pieces, ({ piece }) => piece);
     this.out = new Uint8Array(pieces.length);
+    this.#arrived = new Uint8Array(pieces.length);
     this.#bodies = pieces.map(({ at: [x, y], radius }) => {
       const body = this.#world.createRigidBody(
         RAPIER.RigidBodyDesc.dynamic().setTranslation(x, y).setCcdEnabled(true),
@@ -160,16 +199,20 @@ export class Simulation {
     const pin = this.pins[index];
     if (!pin || !this.canPull(index)) return false;
     pin.pulled = true;
+    this.#shifted = !this.#shifted;
     return true;
   }
 
   step(): void {
     this.previousPositions.set(this.positions);
     this.#slidePins();
+    this.#shiftPlatforms();
     this.#world.step();
     this.#readPositions();
     this.tick++;
     this.#removeStrays();
+    this.#warp();
+    this.#bump();
     this.#burn();
     this.#explode();
     this.#spreadColour();
@@ -241,6 +284,20 @@ export class Simulation {
     });
   }
 
+  #shiftPlatforms(): void {
+    this.previousShift = this.shift;
+    const goal = this.#shifted ? SHIFT_TICKS : 0;
+    if (this.#shiftTicks === goal || this.#platformBodies.length === 0) return;
+    this.#shiftTicks += Math.sign(goal - this.#shiftTicks);
+    // Starts and stops gently.
+    const part = this.#shiftTicks / SHIFT_TICKS;
+    this.shift = part * part * (3 - 2 * part);
+    this.#platformBodies.forEach(({ body, centre }, i) => {
+      const [x, y] = this.layout.platforms![i]!.shift;
+      body.setNextKinematicTranslation({ x: centre[0] + x * this.shift, y: centre[1] + y * this.shift });
+    });
+  }
+
   #readPositions(): void {
     this.#bodies.forEach((body, i) => {
       body.translation(this.#scratch);
@@ -264,6 +321,39 @@ export class Simulation {
       const [x, y] = this.#at(i);
       const near = x > -OUT_MARGIN && x < BOARD.width + OUT_MARGIN && y < BOARD.height + OUT_MARGIN;
       if (!near) this.#remove(i);
+    }
+  }
+
+  /** Moves whatever has gone into one end of a portal to the same spot in the other end. */
+  #warp(): void {
+    const { portals } = this.layout;
+    if (!portals?.length) return;
+    for (let i = 0; i < this.out.length; i++) {
+      if (this.out[i]) continue;
+      const at = this.#at(i);
+      const pair = portals.find((ends) => ends.some((end) => distance(at, end) < PORTAL_RADIUS));
+      if (!pair) this.#arrived[i] = 0;
+      if (!pair || this.#arrived[i]) continue;
+      const [from, to] = distance(at, pair[0]) < PORTAL_RADIUS ? pair : [pair[1], pair[0]];
+      const [x, y] = [to[0] - from[0], to[1] - from[1]];
+      this.#arrived[i] = 1;
+      this.#bodies[i]!.setTranslation({ x: at[0] + x, y: at[1] + y }, true);
+      for (const list of [this.positions, this.previousPositions]) {
+        list[i * 2]! += x;
+        list[i * 2 + 1]! += y;
+      }
+      this.effects.push({ kind: 'warp', at: to, tick: this.tick });
+    }
+  }
+
+  /** The bounce itself is up to the physics. This only notes it, so that it can be shown. */
+  #bump(): void {
+    const reach = this.tuning.ballRadius + BUMPER_RADIUS + 0.05;
+    for (const bumper of this.layout.bumpers ?? []) {
+      const last = this.effects.findLast(({ at }) => at === bumper);
+      if (last && this.tick - last.tick < BUMP_PAUSE) continue;
+      const hit = this.out.some((out, i) => !out && distance(this.#at(i), bumper) < reach);
+      if (hit) this.effects.push({ kind: 'bump', at: bumper, tick: this.tick });
     }
   }
 
@@ -336,6 +426,15 @@ export class Simulation {
       }
     }
     for (const [ball, piece] of touched) this.pieces[ball] = piece;
+  }
+
+  #addMovingRod(from: Point, to: Point, radius: number): { body: RAPIER.RigidBody; centre: Point } {
+    const centre = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2] as const;
+    const body = this.#world.createRigidBody(
+      RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(...centre).setRotation(angle(from, to)),
+    );
+    this.#world.createCollider(this.#surface(rod(from, to, radius)), body);
+    return { body, centre };
   }
 
   /** Lines are built from rods with round ends, so corners have no gaps or snags. */

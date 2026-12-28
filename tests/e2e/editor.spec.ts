@@ -92,13 +92,17 @@ test('a new level can be made, checked, played and saved', async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
-test('bombs, lava and a second cup can be added', async ({ page }) => {
+test('every kind of piece can be added', async ({ page }) => {
   const report = page.locator('#report');
   await page.getByRole('button', { name: 'New', exact: true }).click();
   await page.getByRole('button', { name: 'Lava' }).click();
   await expect(page.locator('#item-title')).toHaveText('Lava 1');
   await page.getByRole('button', { name: 'Bomb' }).click();
   await expect(page.locator('#item-title')).toHaveText('Bomb 1');
+  for (const kind of ['Bumper', 'Platform', 'Portal']) {
+    await page.getByRole('button', { name: kind }).click();
+    await expect(page.locator('#item-title')).toHaveText(`${kind} 1`);
+  }
   await page.getByRole('button', { name: 'Second cup' }).click();
   await expect(page.locator('#item-title')).toHaveText('Cup 2');
   await expect(page.getByLabel('Takes')).toHaveValue('blue');
@@ -108,6 +112,7 @@ test('bombs, lava and a second cup can be added', async ({ page }) => {
   await expect(page.locator('#message')).toContainText('Saved');
   const saved = readLevels(await readFile(file, 'utf8'))[1]!;
   expect([saved.lava?.length, saved.bombs?.length, saved.cups.length]).toEqual([1, 1, 2]);
+  expect([saved.bumpers?.length, saved.platforms?.length, saved.portals?.length]).toEqual([1, 1, 1]);
 });
 
 test('saving never overwrites changes made outside the editor', async ({ page }) => {

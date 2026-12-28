@@ -47,6 +47,10 @@ export function drawOverlay(canvas: HTMLCanvasElement, view: Viewport, level: Le
     ctx.beginPath();
     ctx.arc(x, y, BLAST_RADIUS, 0, Math.PI * 2);
     ctx.stroke();
+  } else if (selected.kind === 'platform') {
+    const [from, to, goal] = pointsOf(level, selected) as [Point, Point, Point];
+    trace(ctx, [from, to]);
+    trace(ctx, [[(from[0] + to[0]) / 2, (from[1] + to[1]) / 2], goal]);
   } else {
     trace(ctx, pointsOf(level, selected));
   }

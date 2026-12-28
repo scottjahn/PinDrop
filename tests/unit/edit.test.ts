@@ -68,6 +68,24 @@ describe('editing a level', () => {
     expect(removeItem(both, { kind: 'bomb', index: 0 }).bombs).toEqual([]);
   });
 
+  it('adds, finds and moves bumpers, platforms and portals', () => {
+    for (const kind of ['bumper', 'platform', 'portal'] as const) {
+      const added = addItem(level, kind);
+      const points = pointsOf(added.level, added.item);
+      expect(findItem(added.level, points[0]!, 0.3)).toEqual(added.item);
+      const moved = withPoints(added.level, added.item, move(points, 1, -1));
+      expect(pointsOf(moved, added.item)).toEqual(points.map(([x, y]) => [x + 1, y - 1]));
+      expect(pointsOf(removeItem(moved, added.item), added.item)).toEqual([]);
+    }
+  });
+
+  it('keeps how far a platform goes when the whole of it is moved', () => {
+    const { level: next, item } = addItem(level, 'platform');
+    const { shift } = next.platforms![0]!;
+    const moved = withPoints(next, item, move(pointsOf(next, item), 0.7, 0.3));
+    expect(moved.platforms![0]!.shift).toEqual(shift);
+  });
+
   it('makes ids that are not taken', () => {
     expect(freeId('  The Bridge! ', LEVELS)).toBe('the-bridge-2');
     expect(newLevel(LEVELS).id).toBe('new-level');

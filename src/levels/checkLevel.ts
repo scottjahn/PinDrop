@@ -1,7 +1,8 @@
 import { BOARD } from '../sim/board.ts';
 import { distance, gapToPath } from '../sim/geometry.ts';
 import {
-  BOMB_RADIUS, CUP_RADIUS, LAVA_RADIUS, type Level, layOutPile, PIN_RADIUS, type Point, WALL_RADIUS,
+  BOMB_RADIUS, BUMPER_RADIUS, CUP_RADIUS, LAVA_RADIUS, type Level, layOutPile, PIN_RADIUS, PLATFORM_RADIUS, type Point,
+  PORTAL_RADIUS, WALL_RADIUS,
 } from '../sim/level.ts';
 import { Round } from '../sim/round.ts';
 import { type Solution, solve } from '../sim/solver.ts';
@@ -25,6 +26,9 @@ export function findLayoutProblems(level: Level): string[] {
     if (!onBoard) problems.push(`Pin ${i + 1} sticks out of the board`);
     if (distance(tip, handle) < 1) problems.push(`Pin ${i + 1} is too short`);
   });
+  level.portals?.forEach(([one, other], i) => {
+    if (distance(one, other) < PORTAL_RADIUS * 3) problems.push(`The ends of portal ${i + 1} are too close together`);
+  });
   problems.push(...findColourProblems(level));
 
   const solids = [
@@ -32,6 +36,11 @@ export function findLayoutProblems(level: Level): string[] {
     ...(level.lava ?? []).map((points, i) => ({ name: `lava ${i + 1}`, points, radius: LAVA_RADIUS })),
     ...level.cups.map(({ outline }, i) => ({ name: `cup ${i + 1}`, points: outline, radius: CUP_RADIUS })),
     ...level.pins.map(({ tip, handle }, i) => ({ name: `pin ${i + 1}`, points: [tip, handle], radius: PIN_RADIUS })),
+    ...(level.bumpers ?? []).map((at, i) => ({ name: `bumper ${i + 1}`, points: [at, at], radius: BUMPER_RADIUS })),
+    ...(level.platforms ?? []).map(({ ends }, i) => ({ name: `platform ${i + 1}`, points: ends, radius: PLATFORM_RADIUS })),
+    ...(level.portals ?? []).flatMap((ends, i) =>
+      ends.map((at) => ({ name: `portal ${i + 1}`, points: [at, at], radius: PORTAL_RADIUS })),
+    ),
   ];
   const groups: { name: string; radius: number; spots: readonly Point[] }[] = [];
   level.piles.forEach((pile, i) => {

@@ -1,6 +1,7 @@
 import { BOARD } from '../sim/board.ts';
 import {
-  BLAST_RADIUS, BOMB_RADIUS, CUP_RADIUS, LAVA_RADIUS, type Layout, PIN_RADIUS, type Point, RING_RADIUS, WALL_RADIUS,
+  BLAST_RADIUS, BOMB_RADIUS, BUMPER_RADIUS, CUP_RADIUS, LAVA_RADIUS, type Layout, PIN_RADIUS, type Platform,
+  PLATFORM_RADIUS, type Point, PORTAL_RADIUS, RING_RADIUS, WALL_RADIUS,
 } from '../sim/level.ts';
 import { type Effect, PIECE, type Pin, type Simulation, TICKS_PER_SECOND } from '../sim/simulation.ts';
 import type { Highlight, Renderer } from './renderer.ts';
@@ -23,7 +24,14 @@ const COLOURS = {
   bomb: '#0a1115',
   bombRim: '#e8504a',
   blast: '#ffd35c',
+  bumper: '#f58ac0',
+  bumperRim: '#ffd0e6',
+  platform: '#8fb8c2',
+  portalInside: '#0c1c22',
 } as const;
+
+/** One for each pair of portals, and then from the start again. */
+const PORTALS = ['#b896ff', '#5fe0c0'];
 
 /** The colours of balls that only have one for looks. */
 const MIXED = [COLOURS.red, COLOURS.blue, COLOURS.green];
@@ -70,6 +78,9 @@ export class CanvasRenderer implements Renderer {
     ctx.rect(0, 0, BOARD.width, BOARD.height);
     ctx.clip();
     const { stuck } = highlight;
+    for (const platform of sim.layout.platforms ?? []) {
+      drawPlatform(ctx, platform, mix(sim.previousShift, sim.shift, blend));
+    }
     sim.pins.forEach((pin, i) => {
       const offset = stuck?.pin === i ? stuck.offset : 0;
       drawPin(ctx, pin, blend, offset, i === highlight.pin || i === stuck?.blocker);
@@ -127,6 +138,10 @@ export class CanvasRenderer implements Renderer {
       line(ctx, path, COLOURS.lava, LAVA_RADIUS);
       line(ctx, path, COLOURS.lavaCore, LAVA_RADIUS * 0.35);
     }
+    layout.portals?.forEach((ends, i) => {
+      for (const end of ends) drawPortal(ctx, end, PORTALS[i % PORTALS.length]!, i);
+    });
+    for (const at of layout.bumpers ?? []) drawBumper(ctx, at, 1);
     for (const { outline, colour } of layout.cups) line(ctx, outline, COLOURS[colour ?? 'cup'], CUP_RADIUS);
     ctx.restore();
     this.#backdropLayout = layout;
@@ -213,10 +228,44 @@ function drawBomb(ctx: CanvasRenderingContext2D): void {
   disc(ctx, -0.12, -0.12, 0.07, COLOURS.grey);
 }
 
+function drawBumper(ctx: CanvasRenderingContext2D, [x, y]: Point, size: number): void {
+  disc(ctx, x, y, BUMPER_RADIUS * size, COLOURS.bumperRim);
+  disc(ctx, x, y, (BUMPER_RADIUS - 0.09) * size, COLOURS.bumper);
+  disc(ctx, x, y, 0.12 * size, COLOURS.bumperRim);
+}
+
+/** Pairs after the first also have a second ring, so that colour is not the only difference. */
+function drawPortal(ctx: CanvasRenderingContext2D, [x, y]: Point, colour: string, pair: number): void {
+  disc(ctx, x, y, PORTAL_RADIUS, colour);
+  disc(ctx, x, y, PORTAL_RADIUS - 0.12, COLOURS.portalInside);
+  for (let ring = 0; ring <= pair % 2; ring++) {
+    ctx.beginPath();
+    ctx.arc(x, y, 0.22 - ring * 0.12, 0, Math.PI * 2);
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = 0.06;
+    ctx.stroke();
+  }
+}
+
+/** The platform where it is now, and an outline of the place it goes to next. */
+function drawPlatform(ctx: CanvasRenderingContext2D, { ends, shift }: Platform, travel: number): void {
+  const at = (part: number): Point[] => ends.map(([x, y]) => [x + shift[0] * part, y + shift[1] * part]);
+  const next = at(travel < 0.5 ? 1 : 0);
+  ctx.setLineDash([0.02, 0.24]);
+  line(ctx, next, COLOURS.platform, 0.05);
+  ctx.setLineDash([]);
+  line(ctx, at(travel), COLOURS.platform, PLATFORM_RADIUS);
+  line(ctx, at(travel), COLOURS.board, 0.03);
+}
+
 /** `age` runs from 0 to 1 over the life of the effect. */
 function drawEffect(ctx: CanvasRenderingContext2D, { kind, at: [x, y] }: Effect, age: number): void {
   if (age < 0 || age >= 1) return;
-  const size = kind === 'blast' ? BLAST_RADIUS : 0.4;
+  if (kind === 'bump') {
+    drawBumper(ctx, [x, y], 1 + 0.25 * (1 - age));
+    return;
+  }
+  const size = { blast: BLAST_RADIUS, burn: 0.4, warp: PORTAL_RADIUS * 1.3 }[kind];
   // Fast at first, then slowing down.
   const reach = size * (1 - (1 - age) ** 3);
   ctx.globalAlpha = 1 - age;

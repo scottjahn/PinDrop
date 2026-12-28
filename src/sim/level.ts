@@ -31,6 +31,13 @@ export interface Pile {
   readonly colour?: Colour;
 }
 
+/** A short floor with two places to be. It moves to the other one each time a pin is pulled. */
+export interface Platform {
+  readonly ends: readonly [Point, Point];
+  /** How far away its other place is, across and down. */
+  readonly shift: Point;
+}
+
 /** Everything the physics needs to know about a level, in board units (see board.ts). */
 export interface Layout {
   /** Each wall is a line through its points. */
@@ -42,6 +49,11 @@ export interface Layout {
   readonly piles: readonly Pile[];
   /** A bomb goes off when a ball or lava touches it, and takes everything near it along. */
   readonly bombs?: readonly Point[];
+  /** Round posts that knock balls away. */
+  readonly bumpers?: readonly Point[];
+  readonly platforms?: readonly Platform[];
+  /** Pairs of rings. Whatever goes into one comes out of the other, still moving as it was. */
+  readonly portals?: readonly (readonly [Point, Point])[];
 }
 
 export interface Level extends Layout {
@@ -54,13 +66,16 @@ export interface Level extends Layout {
   readonly cannotLose?: boolean;
 }
 
-/** Half the thickness of walls, lava, cups and pins. */
+/** Half the thickness of walls, lava, cups, pins and platforms. */
 export const WALL_RADIUS = 0.15;
 export const LAVA_RADIUS = 0.2;
 export const CUP_RADIUS = 0.125;
 export const PIN_RADIUS = 0.15;
+export const PLATFORM_RADIUS = 0.15;
 /** From the middle of a pin's ring to its outer edge. */
 export const RING_RADIUS = 0.5;
+export const BUMPER_RADIUS = 0.42;
+export const PORTAL_RADIUS = 0.5;
 export const BOMB_RADIUS = 0.38;
 /** Everything with its middle this close to a bomb is destroyed with it. */
 export const BLAST_RADIUS = 1.5;

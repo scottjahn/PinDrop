@@ -118,9 +118,13 @@ function removeSelected(): void {
   changeLevel(next);
 }
 
+function canTurn(kind: Kind): boolean {
+  return kind !== 'pile' && kind !== 'bomb' && kind !== 'bumper';
+}
+
 function rotateSelected(degrees: number): void {
   // Balls always start on a level floor.
-  if (selected && selected.kind !== 'pile' && selected.kind !== 'bomb') changePoints((points) => rotate(points, degrees), 'rotate');
+  if (selected && canTurn(selected.kind)) changePoints((points) => rotate(points, degrees), 'rotate');
 }
 
 // --- Playing -----------------------------------------------------------------------------------
@@ -331,7 +335,7 @@ function buildItemPanel(): void {
       buttons.append(element);
     };
     if (item.kind === 'wall' || item.kind === 'lava') add('Add point', () => changePoints(splitLongest));
-    if (item.kind !== 'pile' && item.kind !== 'bomb') {
+    if (canTurn(item.kind)) {
       add('Rotate left', () => rotateSelected(-5));
       add('Rotate right', () => rotateSelected(5));
     }
@@ -351,7 +355,10 @@ function pileColour(value: string): Partial<Pile> {
 }
 
 function pointRow(item: Item, index: number, canRemove: boolean): Field {
-  const names = { pin: ['Tip', 'Ring'], pile: ['Left', 'Right'], bomb: ['Middle'], wall: [], lava: [], cup: [] }[item.kind];
+  const names = {
+    pin: ['Tip', 'Ring'], pile: ['Left', 'Right'], bomb: ['Middle'], bumper: ['Middle'],
+    platform: ['One end', 'Other end', 'Moves to'], portal: ['One end', 'Other end'], wall: [], lava: [], cup: [],
+  }[item.kind];
   const name = names[index] ?? `Point ${index + 1}`;
   const element = document.createElement('div');
   element.className = 'point';
@@ -387,7 +394,10 @@ function refresh(): void {
     shownPoints = points;
     buildItemPanel();
   }
-  const titles = { wall: 'Wall', lava: 'Lava', pin: 'Pin', pile: 'Balls', bomb: 'Bomb', cup: 'Cup' };
+  const titles = {
+    wall: 'Wall', lava: 'Lava', pin: 'Pin', pile: 'Balls', bomb: 'Bomb', cup: 'Cup', bumper: 'Bumper',
+    platform: 'Platform', portal: 'Portal',
+  };
   find('item-title', HTMLElement).textContent = selected
     ? `${titles[selected.kind]} ${selected.index + 1}`
     : 'Nothing selected';
@@ -541,12 +551,9 @@ button('play').addEventListener('click', togglePlay);
 button('play-solution').addEventListener('click', () => play(report?.solution?.shortest?.pulled));
 button('undo').addEventListener('click', undo);
 button('redo').addEventListener('click', redo);
-button('add-wall').addEventListener('click', () => addKind('wall'));
-button('add-pin').addEventListener('click', () => addKind('pin'));
-button('add-pile').addEventListener('click', () => addKind('pile'));
-button('add-lava').addEventListener('click', () => addKind('lava'));
-button('add-bomb').addEventListener('click', () => addKind('bomb'));
-button('add-cup').addEventListener('click', () => addKind('cup'));
+for (const kind of ['wall', 'pin', 'pile', 'lava', 'bomb', 'bumper', 'platform', 'portal', 'cup'] as const) {
+  button(`add-${kind}`).addEventListener('click', () => addKind(kind));
+}
 button('new').addEventListener('click', () => insertLevel(newLevel(state.levels)));
 button('copy-level').addEventListener('click', () => {
   const name = `${level().name} copy`;
