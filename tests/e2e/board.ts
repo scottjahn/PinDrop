@@ -16,6 +16,8 @@ export async function tapPin(page: Page, { handle }: PinSpec): Promise<void> {
 
 /** Whether the pin's ring is drawn where it started. */
 export async function ringInPlace(page: Page, { handle: [x, y] }: PinSpec): Promise<boolean> {
+  // The game may still be loading.
+  if (!(await page.locator('#board').isVisible())) return false;
   const spot = await onScreen(page, [x, y - 0.4]);
   return page.evaluate(({ x: left, y: top }) => {
     const canvas = document.querySelector('canvas')!;

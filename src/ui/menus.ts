@@ -30,8 +30,8 @@ export class Menus {
   readonly #play = find('play', HTMLAnchorElement);
   readonly #progress = find('progress', HTMLElement);
   readonly #list = find('level-list', HTMLOListElement);
-  readonly #vibration = find('vibration', HTMLInputElement);
-  readonly #lessMotion = find('less-motion', HTMLInputElement);
+  /** The same setting can have a switch in more than one place. */
+  readonly #switches = [...document.querySelectorAll<HTMLInputElement>('input[data-setting]')];
   readonly #eraseCheck = find('erase-check', HTMLDialogElement);
 
   constructor(options: MenuOptions) {
@@ -40,14 +40,15 @@ export class Menus {
     document.querySelectorAll('button.back').forEach((button) => button.addEventListener('click', back));
 
     find('vibration-row', HTMLElement).hidden = !canVibrate();
-    this.#vibration.addEventListener('change', () => {
-      save.change({ vibration: this.#vibration.checked });
-      onSettings();
-    });
-    this.#lessMotion.addEventListener('change', () => {
-      save.change({ lessMotion: this.#lessMotion.checked });
-      onSettings();
-    });
+    for (const input of this.#switches) {
+      input.addEventListener('change', () => {
+        save.change({ [input.dataset.setting!]: input.checked });
+        this.#showSettings();
+        onSettings();
+      });
+    }
+    // The pause has one too, and a level can be opened without passing through a menu.
+    this.#showSettings();
     reducedMotion.addEventListener('change', () => {
       this.refresh();
       onSettings();
@@ -84,10 +85,15 @@ export class Menus {
     this.#play.href = `#${next + 1}`;
     this.#play.textContent = finished ? 'Play again' : done === 0 && next === 0 ? 'Play' : `Play level ${next + 1}`;
     this.#progress.textContent = done === 0 ? '' : finished ? `All ${done} levels done` : `${done} of ${LEVELS.length} levels done`;
-    this.#vibration.checked = save.settings.vibration;
-    this.#lessMotion.checked = wantsLessMotion(save);
+    this.#showSettings();
     find('erase', HTMLButtonElement).disabled = done === 0;
     this.#list.replaceChildren(...LEVELS.map((_, i) => this.#levelTile(i, i === next)));
+  }
+
+  #showSettings(): void {
+    const { save } = this.#options;
+    const values: Record<string, boolean> = { ...save.settings, lessMotion: wantsLessMotion(save) };
+    for (const input of this.#switches) input.checked = values[input.dataset.setting!]!;
   }
 
   #levelTile(index: number, isNext: boolean): HTMLLIElement {

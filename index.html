@@ -12,8 +12,21 @@
   <!-- data-on lists the screens that a part belongs to. The current one is in data-screen. -->
   <body data-screen="loading">
     <main class="screen" id="home" data-on="home">
-      <img src="/icons/icon-192.png" width="112" height="112" alt="" />
-      <h1>PinDrop</h1>
+      <img src="/icons/picture.svg" width="230" height="220" alt="" />
+      <!-- The dot is a ball, and the "o" is the ring of a pin. -->
+      <h1>
+        <span class="unseen">PinDrop</span>
+        <svg viewBox="0 12 402 124" width="260" height="80" aria-hidden="true">
+          <g fill="none" stroke="currentColor" stroke-width="14" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10 100V24H34a21 21 0 0 1 0 42H10M80 100V58M104 100V58M104 78a20 20 0 0 1 40 0V100M172 24V100H184a38 38 0 0 0 0-76ZM250 100V58M250 80a20 20 0 0 1 20-22M348 128V58" />
+            <circle cx="370" cy="78" r="22" />
+            <circle cx="306" cy="78" r="21" stroke="#f2b84b" stroke-width="13" />
+            <path d="M283.5 76A22.5 22.5 0 0 1 298 57" stroke="#ffe2a0" stroke-width="4" />
+          </g>
+          <circle cx="80" cy="32" r="11" fill="#ff6b5e" />
+          <circle cx="76.5" cy="28" r="3" fill="#fff" />
+        </svg>
+      </h1>
       <p>Pull the pins. Drop the balls in the cup.</p>
       <nav>
         <a id="play" class="button" href="#1"></a>
@@ -36,8 +49,9 @@
         <button class="round back" type="button" aria-label="Back" title="Back"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M14 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
         <h1>Settings</h1>
       </header>
-      <label class="row" id="vibration-row">Vibration <input id="vibration" type="checkbox" role="switch" /></label>
-      <label class="row">Less motion <input id="less-motion" type="checkbox" role="switch" /></label>
+      <label class="row">Sound <input data-setting="sound" type="checkbox" role="switch" /></label>
+      <label class="row" id="vibration-row">Vibration <input data-setting="vibration" type="checkbox" role="switch" /></label>
+      <label class="row">Less motion <input data-setting="lessMotion" type="checkbox" role="switch" /></label>
       <button id="erase" class="row" type="button">Erase progress</button>
       <a class="row" href="#test">Physics test</a>
       <section id="keys">
@@ -108,6 +122,7 @@
       <button id="pause-restart" class="quiet" type="button">Start again</button>
       <button id="pause-levels" class="quiet" type="button">All levels</button>
       <button id="pause-home" class="quiet" type="button">Home</button>
+      <label class="row">Sound <input data-setting="sound" type="checkbox" role="switch" /></label>
     </dialog>
     <dialog id="erase-check" aria-labelledby="erase-title">
       <h2 id="erase-title">Erase all progress?</h2>

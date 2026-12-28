@@ -1,4 +1,6 @@
+import type { Point } from '../sim/level.ts';
 import type { Simulation } from '../sim/simulation.ts';
+import type { Burst } from './particles.ts';
 import type { Viewport } from './viewport.ts';
 
 export interface Highlight {
@@ -24,4 +26,6 @@ export interface Renderer {
   resize(width: number, height: number): void;
   /** `blend` is how far to draw between the last two ticks, from 0 to 1. */
   draw(sim: Simulation, blend: number, highlight: Highlight): void;
+  /** Sends bits flying from a spot on the board. */
+  burst(kind: Burst, at: Point): void;
 }

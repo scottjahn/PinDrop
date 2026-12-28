@@ -2,6 +2,7 @@ import { makeTestBoard } from '../levels/testBoard.ts';
 import { PHONE_TEST, pullOnTime } from '../levels/phoneTest.ts';
 import { Simulation } from '../sim/simulation.ts';
 import { find, isOn, onClick, showScreen } from './dom.ts';
+import type { Feedback } from './feedback.ts';
 import type { FrameReport } from './frameMeter.ts';
 import type { Playable, Stage } from './stage.ts';
 import { buildTuningPanel, DEFAULT_SETTINGS, type TestSettings } from './tuningPanel.ts';
@@ -11,6 +12,7 @@ export class Playground implements Playable {
   sim!: Simulation;
   readonly markedBall = -1;
   readonly #stage: Stage;
+  readonly #feedback: Feedback;
   #settings: Readonly<TestSettings> = DEFAULT_SETTINGS;
   #testing = false;
 
@@ -20,8 +22,9 @@ export class Playground implements Playable {
   readonly #runTest = find('phone-test', HTMLButtonElement);
   readonly #result = find('test-result', HTMLElement);
 
-  constructor(stage: Stage) {
+  constructor(stage: Stage, feedback: Feedback) {
     this.#stage = stage;
+    this.#feedback = feedback;
     buildTuningPanel(this.#panel, (settings) => {
       this.#settings = settings;
       this.#setTesting(false);
@@ -58,12 +61,15 @@ export class Playground implements Playable {
   }
 
   pull(pin: number): boolean {
-    return this.sim.pull(pin);
+    const pulled = this.sim.pull(pin);
+    this.#feedback.pulled(pulled);
+    return pulled;
   }
 
   step(): void {
     if (this.#testing) pullOnTime(this.sim, PHONE_TEST.pulls);
     this.sim.step();
+    this.#feedback.hear(this.sim);
     if (this.#testing && this.sim.tick === PHONE_TEST.ticks) {
       this.#endTest(describe(this.#stage.meter.take(), this.sim));
     }
@@ -82,6 +88,7 @@ export class Playground implements Playable {
 
   #restart({ ballCount, ...tuning }: Readonly<TestSettings>): void {
     this.sim = new Simulation(makeTestBoard(ballCount, tuning.ballRadius), tuning);
+    this.#feedback.start(this.sim);
     this.#stage.play(this);
   }
 

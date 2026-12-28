@@ -165,6 +165,53 @@ test('settings are kept, and progress is only erased after asking', async ({ pag
   await expect(page.getByRole('link', { name: 'Play', exact: true })).toBeVisible();
 });
 
+/** Notes every sound that starts, before the page opens. */
+async function countSounds(page: Page): Promise<() => Promise<number>> {
+  await page.addInitScript(() => {
+    const counted = window as unknown as { sounds: number };
+    counted.sounds = 0;
+    const { start } = AudioBufferSourceNode.prototype;
+    AudioBufferSourceNode.prototype.start = function (...when) {
+      if (this.context.state === 'running') counted.sounds++;
+      start.apply(this, when);
+    };
+  });
+  return () => page.evaluate(() => (window as unknown as { sounds: number }).sounds);
+}
+
+test('the game makes sounds, until they are turned off', async ({ page }) => {
+  const sounds = await countSounds(page);
+  await page.goto('./#1');
+  await expect.poll(() => ringInPlace(page, LEVELS[0]!.pins[0]!)).toBe(true);
+  await page.keyboard.press('ArrowDown');
+  await page.waitForTimeout(400);
+  await page.keyboard.press('Space');
+  // The pin, balls that hit things, and the notes of the cup.
+  await expect.poll(sounds, { timeout: 6000 }).toBeGreaterThan(10);
+  await expect(page.getByRole('heading', { name: 'You did it!' })).toBeVisible({ timeout: 9000 });
+
+  await page.getByRole('button', { name: 'Pause' }).click();
+  const quiet = page.getByRole('dialog').getByRole('switch', { name: 'Sound' });
+  await expect(quiet).toBeChecked();
+  await quiet.click();
+  await page.getByRole('button', { name: 'Start again' }).last().click();
+  const before = await sounds();
+  await page.waitForTimeout(600);
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Space');
+  await page.waitForTimeout(1500);
+  expect(await sounds()).toBe(before);
+
+  // The same setting as on the settings screen, and it is kept.
+  await page.goto('./#settings');
+  await page.reload();
+  const sound = page.getByRole('switch', { name: 'Sound' });
+  await expect(sound).not.toBeChecked();
+  await sound.click();
+  await expect(sound).toBeChecked();
+  await expect.poll(sounds).toBeGreaterThan(0);
+});
+
 test('the device decides about motion until the player does', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('./#settings');

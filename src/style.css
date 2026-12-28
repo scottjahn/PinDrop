@@ -8,6 +8,10 @@
   --blue: #57c7e3;
   --panel: #1b3a44;
   --panel-light: #2f5a66;
+  /* Light from the top left, as on the board. */
+  --raised: inset 0 2px 0 #ffffff33, inset 0 -4px 0 #0000002b, 0 3px 6px #0000002e;
+  --raised-dark: inset 0 1px 0 #ffffff1f, inset 0 -3px 0 #0000002b, 0 2px 5px #0000002e;
+  --hole: #0b1a1f;
   color-scheme: dark;
 }
 
@@ -30,7 +34,11 @@ body {
   /* Keeps clear of notches and gesture bars. */
   padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
     max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
-  background: var(--ink);
+  /* The top stays plain, because the phone's own bar above it has the same colour. */
+  background:
+    linear-gradient(var(--ink) 12%, transparent 60%),
+    radial-gradient(circle, #0b1a1f99 2px, transparent 2.6px) center / 32px 32px,
+    #18363f;
   color: var(--cream);
   font-family: ui-rounded, 'Segoe UI', system-ui, sans-serif;
   -webkit-user-select: none;
@@ -116,6 +124,7 @@ footer {
 }
 
 #counts .reached span {
+  display: inline-block;
   color: var(--green);
 }
 
@@ -140,12 +149,31 @@ footer {
   gap: 12px;
   justify-items: center;
   width: min(300px, 90%);
-  padding: 20px;
+  padding: 14px 20px 20px;
   border-radius: 20px;
   background: var(--cream);
+  box-shadow: var(--raised), 0 10px 30px #00000059;
   color: var(--ink);
   text-align: center;
   animation: arrive 0.18s ease-out;
+}
+
+/* These are tags with a brass ring to hang them by. */
+#result::before,
+dialog::before {
+  content: '';
+  box-sizing: border-box;
+  justify-self: center;
+  width: 32px;
+  height: 32px;
+  border: 6px solid var(--brass);
+  border-radius: 50%;
+  background: var(--hole);
+  box-shadow: 0 1px 2px #00000059, inset 0 1px 2px #000;
+}
+
+#result[data-outcome='won']::before {
+  border-color: #4ea862;
 }
 
 #result button {
@@ -160,6 +188,28 @@ footer {
   from {
     opacity: 0;
     scale: 0.92;
+  }
+}
+
+/* A screen can be used from the first moment, whatever it still looks like. */
+.screen {
+  animation: appear 0.16s ease-out;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+    scale: 0.985;
+  }
+}
+
+#counts .reached span {
+  animation: pop 0.3s ease-out;
+}
+
+@keyframes pop {
+  40% {
+    scale: 1.35;
   }
 }
 
@@ -179,9 +229,11 @@ footer {
   padding: 10px 16px;
   border-radius: 16px;
   background: var(--cream);
+  box-shadow: var(--raised), 0 6px 18px #00000059;
   color: var(--ink);
   font-weight: 700;
   text-align: center;
+  text-wrap: balance;
   pointer-events: none;
 }
 
@@ -213,6 +265,7 @@ footer {
 #home {
   align-items: center;
   text-align: center;
+  text-wrap: balance;
 }
 
 /* Centres everything, and still scrolls from the top when there is no room. */
@@ -222,12 +275,16 @@ footer {
   margin-block: auto;
 }
 
-#home h1 {
-  font-size: 2.5rem;
+#home img {
+  /* On a short screen the picture gives way first. */
+  width: auto;
+  height: clamp(64px, 100vh - 460px, 220px);
 }
 
-#home img {
-  border-radius: 28px;
+#home h1 svg {
+  display: block;
+  max-width: 100%;
+  filter: drop-shadow(0 3px 2px #00000059);
 }
 
 #home nav {
@@ -256,6 +313,7 @@ footer {
   height: 72px;
   border-radius: 18px;
   background: var(--panel);
+  box-shadow: var(--raised-dark);
   color: var(--cream);
   font-size: 1.5rem;
   font-weight: 700;
@@ -269,6 +327,7 @@ footer {
 
 #level-list a[aria-current] {
   background: var(--brass);
+  box-shadow: var(--raised);
   color: var(--ink);
 }
 
@@ -290,6 +349,7 @@ footer {
   padding-inline: 16px;
   border-radius: 16px;
   background: var(--panel);
+  box-shadow: var(--raised-dark);
   color: var(--cream);
   font-weight: 700;
   text-align: left;
@@ -305,6 +365,7 @@ footer {
   padding: 4px;
   border-radius: 15px;
   background: var(--muted);
+  box-shadow: inset 0 2px 3px #00000059;
   cursor: inherit;
 }
 
@@ -361,10 +422,11 @@ footer {
 dialog {
   width: min(300px, calc(100% - 32px));
   margin: auto;
-  padding: 20px;
+  padding: 14px 20px 20px;
   border: 0;
   border-radius: 20px;
   background: var(--cream);
+  box-shadow: var(--raised), 0 10px 30px #00000059;
   color: var(--ink);
   text-align: center;
 }
@@ -402,6 +464,7 @@ button,
   border: 0;
   border-radius: 24px;
   background: var(--brass);
+  box-shadow: var(--raised);
   color: var(--ink);
   font: inherit;
   font-weight: 700;
@@ -414,8 +477,16 @@ button,
   text-decoration: none;
 }
 
+button:active:not(:disabled),
+.button:active,
+#level-list a:active {
+  translate: 0 2px;
+  box-shadow: inset 0 2px 4px #00000040;
+}
+
 .quiet {
   background: var(--panel-light);
+  box-shadow: var(--raised-dark);
   color: var(--cream);
 }
 

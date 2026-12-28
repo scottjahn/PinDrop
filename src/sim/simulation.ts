@@ -241,6 +241,11 @@ export class Simulation {
     return escaped;
   }
 
+  /** How far a piece has turned, in radians. Only for drawing: it plays no part in the rules. */
+  angleOf(piece: number): number {
+    return this.#bodies[piece]!.rotation();
+  }
+
   countMoving(): number {
     return this.#bodies.reduce((count, body) => count + (body.isSleeping() ? 0 : 1), 0);
   }

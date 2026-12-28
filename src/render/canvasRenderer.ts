@@ -1,56 +1,45 @@
 import { BOARD } from '../sim/board.ts';
+import { BOMB_RADIUS, type Layout, type Point, PORTAL_RADIUS } from '../sim/level.ts';
+import { type Effect, PIECE, type Simulation, TICKS_PER_SECOND } from '../sim/simulation.ts';
 import {
-  BLAST_RADIUS, BOMB_RADIUS, BUMPER_RADIUS, CUP_RADIUS, LAVA_RADIUS, type Layout, PIN_RADIUS, type Platform,
-  PLATFORM_RADIUS, type Point, PORTAL_RADIUS, RING_RADIUS, WALL_RADIUS,
-} from '../sim/level.ts';
-import { type Effect, PIECE, type Pin, type Simulation, TICKS_PER_SECOND } from '../sim/simulation.ts';
+  type BallColour, drawBall, drawBallSign, drawBlast, drawBoard, drawBomb, drawBumper, drawFuse, drawLavaFlow, drawPin,
+  drawPinShadow, drawPlatform, drawRipple, drawSwirl, markBall, markChosen, markHint, placePin, portalColour,
+} from './art.ts';
+import { type Burst, Particles } from './particles.ts';
 import type { Highlight, Renderer } from './renderer.ts';
 import { fitBoard, type Viewport } from './viewport.ts';
 
-const COLOURS = {
-  board: '#17343d',
-  wall: '#2f5a66',
-  pin: '#f2b84b',
-  pressedPin: '#ffd98a',
-  cup: '#fff4e0',
-  grey: '#8fa3a8',
-  mark: '#ffffff',
-  hint: '#fff4e0',
-  red: '#ff6b5e',
-  blue: '#57c7e3',
-  green: '#7ed08a',
-  lava: '#ff7a1a',
-  lavaGlow: '#ff7a1a40',
-  lavaCore: '#ffd35c',
-  bomb: '#0a1115',
-  bombRim: '#e8504a',
-  blast: '#ffd35c',
-  /** Signs on the balls, for telling them apart without their colours. */
-  redSign: '#7d1f18',
-  blueSign: '#0f4a5c',
-  bumper: '#f58ac0',
-  bumperRim: '#ffd0e6',
-  platform: '#8fb8c2',
-  portalInside: '#0c1c22',
-} as const;
-
-/** One for each pair of portals, and then from the start again. */
-const PORTALS = ['#b896ff', '#5fe0c0'];
-
 /** The colours of balls that only have one for looks. */
-const MIXED = [COLOURS.red, COLOURS.blue, COLOURS.green];
+const MIXED = ['red', 'blue', 'green'] as const;
+const COLOURS = [...MIXED, 'grey'] as const;
 
 const EFFECT_TICKS = TICKS_PER_SECOND * 0.35;
+/** Ticks between the ripples of a portal. */
+const WARP_PAUSE = 10;
+/** How far a blast shakes the board, in board units. */
+const SHAKE = 0.17;
 
 export class CanvasRenderer implements Renderer {
   view: Viewport = fitBoard(1, 1);
   readonly #ctx: CanvasRenderingContext2D;
-  /** Walls and cup, drawn once and copied every frame. */
+  /** Everything that never moves, drawn once and copied every frame. */
   readonly #backdrop = document.createElement('canvas');
   #backdropLayout: Layout | undefined;
-  #ballPictures = new Map<string, HTMLCanvasElement>();
-  #bombPicture: HTMLCanvasElement | undefined;
+  #balls = new Map<BallColour, HTMLCanvasElement>();
+  /** The parts that turn as a piece rolls. */
+  #barSign!: HTMLCanvasElement;
+  #fuse!: HTMLCanvasElement;
+  #bomb!: HTMLCanvasElement;
   #ballRadius = 0;
+
+  readonly #particles = new Particles();
+  #sim: Simulation | undefined;
+  #effectsSeen = 0;
+  /** The moment being drawn, in ticks. */
+  #now = 0;
+  #lastBlast = -Infinity;
+  /** How far the board is off its place, in pixels. */
+  #shake: Point = [0, 0];
 
   constructor(canvas: HTMLCanvasElement) {
     this.#ctx = context(canvas);
@@ -66,14 +55,21 @@ export class CanvasRenderer implements Renderer {
     this.#ballRadius = 0;
   }
 
+  burst(kind: Burst, at: Point): void {
+    this.#particles.burst(kind, at, this.#now);
+  }
+
   draw(sim: Simulation, blend: number, highlight: Highlight): void {
     const ctx = this.#ctx;
     if (this.#backdropLayout !== sim.layout) this.#drawBackdrop(sim.layout);
-    if (this.#ballRadius !== sim.tuning.ballRadius) this.#drawBallPictures(sim.tuning.ballRadius);
+    if (this.#ballRadius !== sim.tuning.ballRadius) this.#makePictures(sim.tuning.ballRadius);
+    const still = highlight.lessMotion === true;
+    this.#now = sim.tick + blend;
+    this.#noticeEffects(sim, still);
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-    ctx.drawImage(this.#backdrop, 0, 0);
+    ctx.drawImage(this.#backdrop, ...this.#shake);
 
     // Balls and pins that leave the board must not show around it.
     ctx.save();
@@ -81,93 +77,128 @@ export class CanvasRenderer implements Renderer {
     ctx.beginPath();
     ctx.rect(0, 0, BOARD.width, BOARD.height);
     ctx.clip();
-    const { stuck } = highlight;
-    for (const platform of sim.layout.platforms ?? []) {
-      drawPlatform(ctx, platform, mix(sim.previousShift, sim.shift, blend));
-    }
-    sim.pins.forEach((pin, i) => {
-      const offset = stuck?.pin === i ? stuck.offset : 0;
-      drawPin(ctx, pin, blend, offset, i === highlight.pin || i === stuck?.blocker);
-    });
-    ctx.globalAlpha = 1;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    this.#drawMovingParts(sim, blend, highlight, still);
     this.#drawPieces(sim, blend);
     this.#useBoardUnits(ctx);
+    let lastWarp = -Infinity;
     for (const effect of sim.effects) {
-      drawEffect(ctx, effect, (sim.tick + blend - effect.tick) / EFFECT_TICKS, highlight.lessMotion === true);
+      // A stream of balls would otherwise bury a portal under its ripples.
+      if (effect.kind === 'warp' && effect.tick - lastWarp < WARP_PAUSE) continue;
+      if (effect.kind === 'warp') lastWarp = effect.tick;
+      this.#drawEffect(effect, sim.layout, still);
     }
-    ctx.globalAlpha = 1;
-    const { chosen = -1, hint = -1, pulse = 1 } = highlight;
-    if (hint !== -1) markHint(ctx, sim.pins[hint]!, pulse);
-    if (chosen !== -1) markChosen(ctx, sim.pins[chosen]!);
-    if (highlight.ball !== -1) this.#markBall(sim, highlight.ball);
+    this.#particles.draw(ctx, this.#now);
+
+    const { chosen = -1, hint = -1, pulse = 1, ball } = highlight;
+    for (const [pin, mark] of [[hint, markHint], [chosen, markChosen]] as const) {
+      const place = sim.pins[pin]?.pulled === false && placePin(sim.pins[pin], 1, 0);
+      if (place) mark(ctx, place, pulse);
+    }
+    if (ball !== -1) markBall(ctx, [sim.positions[ball * 2]!, sim.positions[ball * 2 + 1]!], sim.tuning.ballRadius);
     ctx.restore();
   }
 
-  #drawPieces({ positions, previousPositions, pieces, out }: Simulation, blend: number): void {
-    const { scale, x: left, y: top } = this.view;
-    for (let i = 0; i < positions.length; i += 2) {
-      const piece = i / 2;
+  #drawMovingParts({ layout, pins, previousShift, shift }: Simulation, blend: number, highlight: Highlight, still: boolean): void {
+    const ctx = this.#ctx;
+    const time = still ? 0 : this.#now / TICKS_PER_SECOND;
+    for (const path of layout.lava ?? []) drawLavaFlow(ctx, path, time * 0.35);
+    layout.portals?.forEach((ends, pair) => {
+      for (const end of ends) drawSwirl(ctx, end, pair, time * -2.2);
+    });
+    for (const platform of layout.platforms ?? []) drawPlatform(ctx, platform, mix(previousShift, shift, blend));
+
+    const { stuck, pin: pressed, hint } = highlight;
+    const places = pins.map((pin, i) => placePin(pin, blend, stuck?.pin === i ? stuck.offset : 0));
+    for (const place of places) if (place) drawPinShadow(ctx, place);
+    places.forEach((place, i) => {
+      if (place) drawPin(ctx, place, i === pressed || i === stuck?.blocker || i === hint);
+    });
+  }
+
+  #drawPieces(sim: Simulation, blend: number): void {
+    const { positions, previousPositions, pieces, out } = sim;
+    const ctx = this.#ctx;
+    const { scale, x, y } = this.view;
+    const left = x + this.#shake[0];
+    const top = y + this.#shake[1];
+    const signs: { picture: HTMLCanvasElement; piece: number; x: number; y: number }[] = [];
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    for (let piece = 0; piece < out.length; piece++) {
       if (out[piece]) continue;
-      const x = mix(previousPositions[i]!, positions[i]!, blend);
-      const y = mix(previousPositions[i + 1]!, positions[i + 1]!, blend);
-      const picture =
-        pieces[piece] === PIECE.bomb ? this.#bombPicture! : this.#ballPictures.get(ballColour(pieces[piece]!, piece))!;
-      const half = picture.width / 2;
-      this.#ctx.drawImage(picture, left + x * scale - half, top + y * scale - half);
+      const i = piece * 2;
+      const atX = left + mix(previousPositions[i]!, positions[i]!, blend) * scale;
+      const atY = top + mix(previousPositions[i + 1]!, positions[i + 1]!, blend) * scale;
+      const colour = pieces[piece] === PIECE.bomb ? 'bomb' : ballColour(pieces[piece]!, piece);
+      const body = colour === 'bomb' ? this.#bomb : this.#balls.get(colour)!;
+      ctx.drawImage(body, atX - body.width / 2, atY - body.height / 2);
+      // The other signs look the same whichever way they are turned.
+      if (colour === 'bomb') signs.push({ picture: this.#fuse, piece, x: atX, y: atY });
+      if (colour === 'red') signs.push({ picture: this.#barSign, piece, x: atX, y: atY });
+    }
+    for (const sign of signs) {
+      const angle = sim.angleOf(sign.piece);
+      const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+      ctx.setTransform(cos, sin, -sin, cos, sign.x, sign.y);
+      ctx.drawImage(sign.picture, -sign.picture.width / 2, -sign.picture.height / 2);
     }
   }
 
-  #markBall({ positions, tuning }: Simulation, ball: number): void {
+  /** Sends bits flying for whatever has happened since the last frame. */
+  #noticeEffects(sim: Simulation, still: boolean): void {
+    if (this.#sim !== sim) {
+      this.#sim = sim;
+      this.#effectsSeen = sim.effects.length;
+      this.#lastBlast = -Infinity;
+      this.#particles.clear();
+    }
+    for (; this.#effectsSeen < sim.effects.length; this.#effectsSeen++) {
+      const { kind, at, tick } = sim.effects[this.#effectsSeen]!;
+      if (kind === 'blast') this.#lastBlast = tick;
+      if (kind !== 'bump' && !still) this.#particles.burst(kind, at, tick, colourOf(sim.effects[this.#effectsSeen]!, sim.layout));
+    }
+    const age = (this.#now - this.#lastBlast) / EFFECT_TICKS;
+    const reach = still || age >= 1 ? 0 : SHAKE * this.view.scale * (1 - age) ** 2;
+    this.#shake = [Math.sin(this.#now * 1.9) * reach, Math.cos(this.#now * 2.6) * reach];
+  }
+
+  /** The part of an effect that is one shape and not many bits. */
+  #drawEffect(effect: Effect, layout: Layout, still: boolean): void {
+    const { kind, at, tick } = effect;
+    const age = (this.#now - tick) / EFFECT_TICKS;
+    if (age < 0 || age >= 1) return;
     const ctx = this.#ctx;
-    this.#useBoardUnits(ctx);
-    ctx.beginPath();
-    ctx.arc(positions[ball * 2]!, positions[ball * 2 + 1]!, tuning.ballRadius + 0.12, 0, Math.PI * 2);
-    ctx.strokeStyle = COLOURS.mark;
-    ctx.lineWidth = 0.1;
-    ctx.stroke();
+    if (kind === 'blast') drawBlast(ctx, at, age, still);
+    else if (kind === 'bump') {
+      drawBumper(ctx, at, still ? 1 : 1 + 0.22 * (1 - age));
+      drawRipple(ctx, at, age, still, 0.95, '#ffd0e6');
+    } else drawRipple(ctx, at, age, still, kind === 'warp' ? PORTAL_RADIUS * 1.5 : 0.4, colourOf(effect, layout));
   }
 
   #drawBackdrop(layout: Layout): void {
     const ctx = context(this.#backdrop);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-    this.#useBoardUnits(ctx);
-
-    ctx.beginPath();
-    ctx.roundRect(0, 0, BOARD.width, BOARD.height, 0.5);
-    ctx.fillStyle = COLOURS.board;
-    ctx.fill();
-    // Walls may run on past the edge of the board.
-    ctx.save();
-    ctx.clip();
-    for (const wall of layout.walls) line(ctx, wall, COLOURS.wall, WALL_RADIUS);
-    for (const path of layout.lava ?? []) {
-      line(ctx, path, COLOURS.lavaGlow, LAVA_RADIUS * 1.9);
-      line(ctx, path, COLOURS.lava, LAVA_RADIUS);
-      line(ctx, path, COLOURS.lavaCore, LAVA_RADIUS * 0.35);
-    }
-    layout.portals?.forEach((ends, i) => {
-      for (const end of ends) drawPortal(ctx, end, PORTALS[i % PORTALS.length]!, i);
-    });
-    for (const at of layout.bumpers ?? []) drawBumper(ctx, at, 1);
-    for (const { outline, colour } of layout.cups) {
-      line(ctx, outline, COLOURS[colour ?? 'cup'], CUP_RADIUS);
-      if (colour) drawCupSign(ctx, outline, COLOURS[colour]);
-    }
-    ctx.restore();
+    const { scale, x, y } = this.view;
+    ctx.setTransform(scale, 0, 0, scale, x, y);
+    drawBoard(ctx, layout);
     this.#backdropLayout = layout;
   }
 
-  /** Copying a picture of a ball is much faster than drawing a circle each time. */
-  #drawBallPictures(radius: number): void {
-    this.#ballPictures = new Map(
-      [...MIXED, COLOURS.grey].map((colour) => [
+  /** Copying a picture of a ball is much faster than drawing it each time. */
+  #makePictures(radius: number): void {
+    // The dot of a blue ball looks the same however it is turned, so it can be part of the picture.
+    this.#balls = new Map(
+      COLOURS.map((colour) => [
         colour,
-        this.#makePicture(radius, (ctx) => drawBall(ctx, radius * 0.97, colour)),
+        this.#makePicture(radius, (ctx) => {
+          drawBall(ctx, radius * 0.97, colour);
+          if (colour !== 'red') drawBallSign(ctx, radius * 0.97, colour);
+        }),
       ]),
     );
-    this.#bombPicture = this.#makePicture(BOMB_RADIUS * 1.5, drawBomb);
+    this.#barSign = this.#makePicture(radius * 0.6, (ctx) => drawBallSign(ctx, radius * 0.97, 'red'));
+    this.#bomb = this.#makePicture(BOMB_RADIUS, drawBomb);
+    this.#fuse = this.#makePicture(BOMB_RADIUS * 1.5, drawFuse);
     this.#ballRadius = radius;
   }
 
@@ -183,151 +214,20 @@ export class CanvasRenderer implements Renderer {
 
   #useBoardUnits(ctx: CanvasRenderingContext2D): void {
     const { scale, x, y } = this.view;
-    ctx.setTransform(scale, 0, 0, scale, x, y);
+    ctx.setTransform(scale, 0, 0, scale, x + this.#shake[0], y + this.#shake[1]);
   }
 }
 
-/** `lit` pins are drawn brighter. `offset` is how far a stuck pin has been tugged. */
-function drawPin(ctx: CanvasRenderingContext2D, pin: Pin, blend: number, offset: number, lit: boolean): void {
-  const travel = mix(pin.previousTravel, pin.travel, blend);
-  const progress = travel / pin.length;
-  if (progress >= 1) return;
-
-  const shift = travel + offset;
-  const along = ([x, y]: Point): Point => [x + pin.direction[0] * shift, y + pin.direction[1] * shift];
-  const handle = along(pin.handle);
-  const colour = lit ? COLOURS.pressedPin : COLOURS.pin;
-  // Fades over the last part of the slide instead of vanishing.
-  ctx.globalAlpha = Math.min(1, (1 - progress) / 0.3);
-  line(ctx, [along(pin.tip), handle], colour, PIN_RADIUS);
-  ctx.beginPath();
-  ctx.arc(...handle, RING_RADIUS - 0.1, 0, Math.PI * 2);
-  ctx.fillStyle = COLOURS.board;
-  ctx.fill();
-  ctx.lineWidth = 0.2;
-  ctx.stroke();
-}
-
-function line(ctx: CanvasRenderingContext2D, points: readonly Point[], colour: string, radius: number): void {
-  ctx.beginPath();
-  for (const point of points) ctx.lineTo(...point);
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.strokeStyle = colour;
-  ctx.lineWidth = radius * 2;
-  ctx.stroke();
-}
-
-function ballColour(piece: number, index: number): string {
-  if (piece === PIECE.grey) return COLOURS.grey;
-  if (piece === PIECE.red) return COLOURS.red;
-  if (piece === PIECE.blue) return COLOURS.blue;
+function ballColour(piece: number, index: number): BallColour {
+  if (piece === PIECE.grey) return 'grey';
+  if (piece === PIECE.red) return 'red';
+  if (piece === PIECE.blue) return 'blue';
   return MIXED[index % MIXED.length]!;
 }
 
-/**
- * Red balls have a bar, blue ones a dot, and grey ones are hollow until they get a colour, so that
- * nobody needs to tell the colours apart.
- */
-function drawBall(ctx: CanvasRenderingContext2D, radius: number, colour: string): void {
-  disc(ctx, 0, 0, radius, colour);
-  if (colour === COLOURS.grey) disc(ctx, 0, 0, radius * 0.62, COLOURS.board);
-  if (colour === COLOURS.red) line(ctx, [[0, -radius * 0.42], [0, radius * 0.42]], COLOURS.redSign, radius * 0.15);
-  if (colour === COLOURS.blue) disc(ctx, 0, 0, radius * 0.34, COLOURS.blueSign);
-}
-
-/** A ball on the bottom of a cup, to show which ones it takes. */
-function drawCupSign(ctx: CanvasRenderingContext2D, outline: readonly Point[], colour: string): void {
-  const xs = outline.map(([x]) => x);
-  ctx.save();
-  ctx.translate((Math.min(...xs) + Math.max(...xs)) / 2, Math.max(...outline.map(([, y]) => y)));
-  disc(ctx, 0, 0, 0.42, COLOURS.board);
-  drawBall(ctx, 0.32, colour);
-  ctx.restore();
-}
-
-// Both marks stay within the ring, because a pin can be right at the edge of the board.
-
-/** Lights up a suggested pin, and fills its ring with a spot that grows and shrinks. */
-function markHint(ctx: CanvasRenderingContext2D, pin: Pin, pulse: number): void {
-  if (pin.pulled) return;
-  drawPin(ctx, pin, 1, 0, true);
-  disc(ctx, ...pin.handle, 0.13 + 0.15 * pulse, COLOURS.hint);
-}
-
-/** Outlines the pin that the keyboard has chosen. */
-function markChosen(ctx: CanvasRenderingContext2D, { handle, tip, pulled }: Pin): void {
-  if (pulled) return;
-  ctx.beginPath();
-  ctx.arc(...handle, RING_RADIUS - 0.03, 0, Math.PI * 2);
-  ctx.strokeStyle = COLOURS.mark;
-  ctx.lineWidth = 0.1;
-  ctx.stroke();
-  line(ctx, [tip, handle], COLOURS.mark, 0.03);
-}
-
-function disc(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number, colour: string): void {
-  ctx.beginPath();
-  ctx.arc(x, y, radius, 0, Math.PI * 2);
-  ctx.fillStyle = colour;
-  ctx.fill();
-}
-
-function drawBomb(ctx: CanvasRenderingContext2D): void {
-  line(ctx, [[0.14, -0.26], [0.27, -0.42]], COLOURS.cup, 0.04);
-  disc(ctx, 0.29, -0.44, 0.08, COLOURS.blast);
-  disc(ctx, 0, 0, BOMB_RADIUS, COLOURS.bombRim);
-  disc(ctx, 0, 0, BOMB_RADIUS - 0.07, COLOURS.bomb);
-  disc(ctx, -0.12, -0.12, 0.07, COLOURS.grey);
-}
-
-function drawBumper(ctx: CanvasRenderingContext2D, [x, y]: Point, size: number): void {
-  disc(ctx, x, y, BUMPER_RADIUS * size, COLOURS.bumperRim);
-  disc(ctx, x, y, (BUMPER_RADIUS - 0.09) * size, COLOURS.bumper);
-  disc(ctx, x, y, 0.12 * size, COLOURS.bumperRim);
-}
-
-/** Pairs after the first also have a second ring, so that colour is not the only difference. */
-function drawPortal(ctx: CanvasRenderingContext2D, [x, y]: Point, colour: string, pair: number): void {
-  disc(ctx, x, y, PORTAL_RADIUS, colour);
-  disc(ctx, x, y, PORTAL_RADIUS - 0.12, COLOURS.portalInside);
-  for (let ring = 0; ring <= pair % 2; ring++) {
-    ctx.beginPath();
-    ctx.arc(x, y, 0.22 - ring * 0.12, 0, Math.PI * 2);
-    ctx.strokeStyle = colour;
-    ctx.lineWidth = 0.06;
-    ctx.stroke();
-  }
-}
-
-/** The platform where it is now, and an outline of the place it goes to next. */
-function drawPlatform(ctx: CanvasRenderingContext2D, { ends, shift }: Platform, travel: number): void {
-  const at = (part: number): Point[] => ends.map(([x, y]) => [x + shift[0] * part, y + shift[1] * part]);
-  const next = at(travel < 0.5 ? 1 : 0);
-  ctx.setLineDash([0.02, 0.24]);
-  line(ctx, next, COLOURS.platform, 0.05);
-  ctx.setLineDash([]);
-  line(ctx, at(travel), COLOURS.platform, PLATFORM_RADIUS);
-  line(ctx, at(travel), COLOURS.board, 0.03);
-}
-
-/** `age` runs from 0 to 1 over the life of the effect. Without motion it only fades. */
-function drawEffect(ctx: CanvasRenderingContext2D, { kind, at: [x, y] }: Effect, age: number, still: boolean): void {
-  if (age < 0 || age >= 1) return;
-  if (kind === 'bump') {
-    drawBumper(ctx, [x, y], still ? 1 : 1 + 0.25 * (1 - age));
-    return;
-  }
-  const size = { blast: BLAST_RADIUS, burn: 0.4, warp: PORTAL_RADIUS * 1.3 }[kind];
-  // Fast at first, then slowing down.
-  const reach = still ? size : size * (1 - (1 - age) ** 3);
-  ctx.globalAlpha = 1 - age;
-  if (kind === 'blast') disc(ctx, x, y, reach * 0.8, COLOURS.lava);
-  ctx.beginPath();
-  ctx.arc(x, y, reach, 0, Math.PI * 2);
-  ctx.strokeStyle = COLOURS.blast;
-  ctx.lineWidth = kind === 'blast' ? 0.18 : 0.08;
-  ctx.stroke();
+/** Portals have the colour of their pair, and everything else that of fire. */
+function colourOf({ kind, at }: Effect, { portals = [] }: Layout): string {
+  return kind === 'warp' ? portalColour(portals.findIndex((ends) => ends.includes(at))) : '#ffd35c';
 }
 
 function mix(from: number, to: number, blend: number): number {

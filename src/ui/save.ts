@@ -1,6 +1,7 @@
 const KEY = 'pindrop';
 
 export interface Settings {
+  readonly sound: boolean;
   readonly vibration: boolean;
   /** Left out until the player chooses. Until then the device decides. */
   readonly lessMotion?: boolean;
@@ -15,7 +16,7 @@ interface Contents {
   readonly settings: Settings;
 }
 
-const EMPTY: Contents = { version: 1, best: {}, settings: { vibration: true } };
+const EMPTY: Contents = { version: 1, best: {}, settings: { sound: true, vibration: true } };
 
 /** What the game remembers on this device: finished levels and settings. */
 export class Save {
@@ -83,12 +84,16 @@ export class Save {
       const best = Object.entries(asObject(raw?.best)).filter(
         (entry): entry is [string, number] => typeof entry[1] === 'number' && entry[1] > 0,
       );
-      const { vibration, lessMotion } = asObject(raw?.settings);
+      const { sound, vibration, lessMotion } = asObject(raw?.settings);
       return {
         version: 1,
         best: Object.fromEntries(best),
         ...(typeof raw?.last === 'string' && { last: raw.last }),
-        settings: { vibration: vibration !== false, ...(typeof lessMotion === 'boolean' && { lessMotion }) },
+        settings: {
+          sound: sound !== false,
+          vibration: vibration !== false,
+          ...(typeof lessMotion === 'boolean' && { lessMotion }),
+        },
       };
     } catch {
       return EMPTY;

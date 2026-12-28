@@ -3,6 +3,7 @@ import { FixedClock } from '../render/clock.ts';
 import type { Highlight, Renderer } from '../render/renderer.ts';
 import { toBoard, type Viewport } from '../render/viewport.ts';
 import type { Simulation } from '../sim/simulation.ts';
+import type { Point } from '../sim/level.ts';
 import { find } from './dom.ts';
 import { FrameMeter } from './frameMeter.ts';
 import { PinInput } from './pinInput.ts';
@@ -28,6 +29,8 @@ const SHAKE_MS = 320;
 const SHAKE_REACH = 0.14;
 /** How long the mark on a suggested pin takes to grow and shrink. */
 const PULSE_MS = 1100;
+/** How long a new board takes to appear. It can be played from the first moment. */
+const APPEAR_MS = 180;
 
 /** The board on the page. It runs, draws and passes touches to one Playable at a time. */
 export class Stage {
@@ -36,6 +39,7 @@ export class Stage {
   lessMotion = false;
   /** The pin chosen with the keyboard, or -1. */
   chosenPin = -1;
+  readonly #canvas = find('board', HTMLCanvasElement);
   readonly #renderer: Renderer;
   readonly #input: PinInput;
   #clock = new FixedClock();
@@ -49,10 +53,9 @@ export class Stage {
 
   constructor() {
     const area = find('stage', HTMLElement);
-    const canvas = find('board', HTMLCanvasElement);
-    this.#renderer = new CanvasRenderer(canvas);
+    this.#renderer = new CanvasRenderer(this.#canvas);
     this.#input = new PinInput({
-      canvas,
+      canvas: this.#canvas,
       pins: () => (this.#playing?.acceptsPulls ? this.#playing.sim.pins : []),
       toBoard: (x, y) => toBoard(this.#renderer.view, x * devicePixelRatio, y * devicePixelRatio),
       scale: () => this.#renderer.view.scale / devicePixelRatio,
@@ -86,6 +89,15 @@ export class Stage {
     this.#clock = new FixedClock();
     this.meter.take();
     this.resume();
+  }
+
+  /** Lets the board fade in, for when it is not the same one as before. */
+  appear(): void {
+    if (!this.lessMotion) this.#canvas.animate({ opacity: [0, 1] }, { duration: APPEAR_MS, easing: 'ease-out' });
+  }
+
+  celebrate(at: Point): void {
+    if (!this.lessMotion) this.#renderer.burst('win', at);
   }
 
   /** Freezes the board until `resume`. */
@@ -143,8 +155,13 @@ export class Stage {
   };
 
   #pull(pin: number): void {
-    if (!this.#playing || this.#playing.pull(pin)) return;
-    const blocker = this.#playing.sim.blockerOf(pin);
+    if (!this.#playing) return;
+    const { sim } = this.#playing;
+    if (this.#playing.pull(pin)) {
+      if (!this.lessMotion) this.#renderer.burst('pull', sim.pins[pin]!.handle);
+      return;
+    }
+    const blocker = sim.blockerOf(pin);
     if (blocker !== -1) this.#stuck = { pin, blocker, since: performance.now() };
   }
 

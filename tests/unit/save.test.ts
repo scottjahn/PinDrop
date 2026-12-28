@@ -17,12 +17,13 @@ describe('Save', () => {
     save.finished('one', 20);
     save.opened('two');
     save.change({ lessMotion: true });
+    save.change({ sound: false });
 
     const later = new Save(storage);
     expect(later.best('one')).toBe(20);
     expect(later.best('two')).toBeUndefined();
     expect(later.last).toBe('two');
-    expect(later.settings).toEqual({ vibration: true, lessMotion: true });
+    expect(later.settings).toEqual({ sound: false, vibration: true, lessMotion: true });
   });
 
   it('keeps the best result only', () => {
@@ -56,7 +57,7 @@ describe('Save', () => {
       const save = new Save(makeStorage(contents));
       expect(save.best('one')).toBeUndefined();
       expect(save.last).toBeUndefined();
-      expect(save.settings.vibration).toBe(true);
+      expect(save.settings).toEqual({ sound: true, vibration: true });
       save.finished('one', 9);
       expect(save.best('one')).toBe(9);
     },

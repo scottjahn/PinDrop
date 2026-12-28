@@ -1,9 +1,10 @@
 import { LEVELS } from '../levels/levels.ts';
+import type { Point } from '../sim/level.ts';
 import { Round } from '../sim/round.ts';
 import { DEFAULT_TUNING } from '../sim/tuning.ts';
 import { find, isOn, onClick, showScreen } from './dom.ts';
+import type { Feedback } from './feedback.ts';
 import { findHint } from './hint.ts';
-import { canVibrate } from './menus.ts';
 import type { Save } from './save.ts';
 import type { Playable, Stage } from './stage.ts';
 
@@ -20,6 +21,7 @@ const CUP_MARKS = { red: 'M12 9v7', blue: 'M12 12.5h.01' };
 interface GameOptions {
   readonly stage: Stage;
   readonly save: Save;
+  readonly feedback: Feedback;
   /** Leaves this level for another screen, so that going back does not return to it. */
   readonly leaveFor: (address: string) => void;
 }
@@ -27,13 +29,13 @@ interface GameOptions {
 /** The game itself: one level at a time, with the count, the hints, the pause and the result. */
 export class Game implements Playable {
   readonly #options: GameOptions;
-  #level = 0;
+  /** -1 until one has been opened. */
+  #level = -1;
   #round!: Round;
   #counters: HTMLElement[] = [];
   #hintPin = -1;
   /** Calls off the search for a hint. */
   #search: AbortController | undefined;
-  #blastsFelt = 0;
 
   readonly #title = find('title', HTMLElement);
   readonly #counts = find('counts', HTMLElement);
@@ -78,7 +80,9 @@ export class Game implements Playable {
 
   /** Starts a level from the beginning. The first level is 0. */
   open(index: number): void {
-    const { stage, save } = this.#options;
+    const { stage, save, feedback } = this.#options;
+    // Starting again is instant. Only another board fades in.
+    const isNew = index !== this.#level || !isOn('game');
     this.#level = index;
     const level = LEVELS[index]!;
     this.#round = new Round(level, DEFAULT_TUNING);
@@ -89,9 +93,10 @@ export class Game implements Playable {
     this.#hint.textContent = level.hint ?? '';
     this.#hint.hidden = !level.hint;
     this.#result.hidden = true;
-    this.#blastsFelt = 0;
     this.#forgetHint();
+    feedback.start(this.#round.sim);
     stage.play(this);
+    if (isNew) stage.appear();
     if (this.#pause.open) this.#pause.close();
     // Otherwise Space would press whichever button was used last, and not pull a pin.
     (document.activeElement as HTMLElement | null)?.blur();
@@ -132,30 +137,26 @@ export class Game implements Playable {
   }
 
   step(): void {
+    const { feedback } = this.#options;
     this.#round.step();
+    feedback.hear(this.sim);
+    if (this.acceptsPulls) feedback.hearCups(this.#round);
   }
 
   pull(pin: number): boolean {
     const pulled = this.#round.pull(pin);
     if (pulled) this.#forgetHint();
-    this.#vibrate(pulled ? 12 : [12, 40, 12]);
+    this.#options.feedback.pulled(pulled);
     return pulled;
   }
 
   afterFrame(): void {
     this.#showCounts();
-    const blasts = this.sim.effects.filter(({ kind }) => kind === 'blast').length;
-    if (blasts > this.#blastsFelt) this.#vibrate(60);
-    this.#blastsFelt = blasts;
     if (this.#round.outcome !== 'playing' && this.#result.hidden) this.#showResult();
   }
 
   get #isLast(): boolean {
     return this.#level === LEVELS.length - 1;
-  }
-
-  #vibrate(pattern: number | number[]): void {
-    if (this.#options.save.settings.vibration && canVibrate()) navigator.vibrate(pattern);
   }
 
   #openPause(): void {
@@ -241,13 +242,15 @@ export class Game implements Playable {
 
   #showResult(): void {
     const { outcome, level, inCups } = this.#round;
+    const { save, stage, feedback } = this.#options;
     this.#forgetHint();
+    feedback.ended(outcome === 'won');
+    this.#result.dataset.outcome = outcome;
     if (outcome === 'won') {
-      const { save } = this.#options;
+      for (const { outline } of level.cups) stage.celebrate(middleOfRim(outline));
       const balls = inCups.reduce((sum, count) => sum + count, 0);
       const before = save.best(level.id);
       save.finished(level.id, balls);
-      this.#vibrate([20, 60, 40]);
       this.#resultTitle.textContent = this.#isLast ? 'That was the last one!' : 'You did it!';
       this.#resultText.textContent = describeScore(balls, before);
       this.#resultButton.textContent = this.#isLast ? 'All levels' : 'Next level';
@@ -259,6 +262,11 @@ export class Game implements Playable {
     this.#result.hidden = false;
     this.#resultButton.focus({ preventScroll: true });
   }
+}
+
+function middleOfRim(outline: readonly Point[]): Point {
+  const [from, to] = [outline[0]!, outline.at(-1)!];
+  return [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
 }
 
 function describeScore(balls: number, before: number | undefined): string {

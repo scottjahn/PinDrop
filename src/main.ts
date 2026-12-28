@@ -1,9 +1,11 @@
 import './style.css';
 import { LEVELS } from './levels/levels.ts';
 import { loadPhysics } from './sim/simulation.ts';
+import { Speaker } from './sound/speaker.ts';
 import { find } from './ui/dom.ts';
+import { Feedback } from './ui/feedback.ts';
 import { Game } from './ui/game.ts';
-import { Menus, wantsLessMotion } from './ui/menus.ts';
+import { canVibrate, Menus, wantsLessMotion } from './ui/menus.ts';
 import { Playground } from './ui/playground.ts';
 import { startPwa } from './ui/pwa.ts';
 import { Router } from './ui/router.ts';
@@ -17,14 +19,29 @@ try {
   await loadPhysics();
   const save = new Save(deviceStorage());
   const stage = new Stage();
-  const game = new Game({ stage, save, leaveFor: (address) => router.swap(address) });
-  const playground = new Playground(stage);
+  const speaker = new Speaker();
+  const feedback = new Feedback(speaker, (pattern) => {
+    if (save.settings.vibration && canVibrate()) navigator.vibrate(pattern);
+  });
+  const game = new Game({ stage, save, feedback, leaveFor: (address) => router.swap(address) });
+  const playground = new Playground(stage, feedback);
+  document.addEventListener('click', ({ target }) => {
+    if ((target as Element).closest('a, button')) speaker.play('tap');
+  });
 
   const applySettings = (): void => {
+    speaker.enabled = save.settings.sound;
     stage.lessMotion = wantsLessMotion(save);
     document.body.classList.toggle('less-motion', stage.lessMotion);
   };
-  const menus = new Menus({ save, back: () => router.back(), onSettings: applySettings });
+  const menus = new Menus({
+    save,
+    back: () => router.back(),
+    onSettings: () => {
+      applySettings();
+      speaker.play('tap');
+    },
+  });
   applySettings();
   addEventListener('storage', () => {
     save.refresh();
