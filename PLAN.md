@@ -131,6 +131,11 @@ Add these one at a time, each with its rules, tests, editor support and two or t
 
 **Done when:** all sixty pass the solver check, a few people have played through them, and an installed older version updates to 1.0 with its progress intact.
 
+### 1.1. More levels
+
+- Twenty more levels in two groups, which makes eighty. They have no new rules: platforms turn out to be lifts, pushers and gates as well
+- Each one also has to end the same way however long the player waits between pulls, once the balls have settled
+
 ## Order and dependencies
 
 M0 to M3 run strictly in order. After M3, M4 and M5 can swap or overlap. M6 needs both. Level making starts in M3 and continues to M7, so M7 is mostly selecting, ordering and polishing.

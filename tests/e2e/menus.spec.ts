@@ -135,6 +135,8 @@ test('levels come in groups that show how much is done', async ({ page }) => {
     'Bumpers and platforms',
     'Portals',
     'All at once',
+    'Lifts and pushers',
+    'Contraptions',
   ]);
   await expect(page.locator('#level-list a')).toHaveCount(LEVELS.length);
   await expect(page.locator('#level-list [aria-current]')).toHaveText('14');
@@ -142,9 +144,14 @@ test('levels come in groups that show how much is done', async ({ page }) => {
   // Far down the list, the next level is still in view.
   await page.evaluate((ids) => {
     localStorage.setItem('pindrop', JSON.stringify({ version: 1, best: Object.fromEntries(ids.map((id) => [id, 25])) }));
-  }, LEVELS.slice(0, 57).map(({ id }) => id));
+  }, LEVELS.slice(0, 77).map(({ id }) => id));
   await page.reload();
-  await expect(page.locator('#level-list [aria-current]')).toHaveText('58');
+  await expect(page.locator('#level-list [aria-current]')).toHaveText('78');
+  await expect(page.locator('#level-list [aria-current]')).toBeInViewport({ ratio: 1 });
+  // Also when a new version is offered a little later.
+  await expect(page.locator('#update')).toBeHidden();
+  await page.evaluate(() => (document.getElementById('update')!.hidden = false));
+  await expect(page.getByRole('button', { name: 'Update' })).toBeInViewport({ ratio: 1 });
   await expect(page.locator('#level-list [aria-current]')).toBeInViewport({ ratio: 1 });
 });
 

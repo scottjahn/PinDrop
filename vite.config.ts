@@ -47,7 +47,7 @@ export default defineConfig({
         ],
         // Shown when the game is about to be installed. See tools/screenshots.mjs.
         screenshots: [
-          ...['Pull the pins in the right order', 'Sixty levels in six groups', 'Bombs, lava, portals and more'].map(
+          ...['Pull the pins in the right order', 'Eighty levels in eight groups', 'Bombs, lava, portals and more'].map(
             (label, i) => ({
               src: `screenshots/phone-${i + 1}.jpg`,
               sizes: '1080x2160',

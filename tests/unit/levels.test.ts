@@ -22,9 +22,14 @@ describe('levels.json', () => {
 
   it('still has every level that players may have finished', () => {
     const released =
-      'first-drop two-floors a-touch-of-colour leave-it-be through-the-door trapdoor sandwich meeting-point the-bridge ' +
-      'all-together short-fuse send-a-few hot-floor hot-and-cold after-you in-the-way red-and-blue paint-job ' +
-      'bounce-house pinball side-step taking-turns over-there crossing-over';
+      'first-drop two-floors a-touch-of-colour leave-it-be through-the-door trapdoor sandwich meeting-point ' +
+      'the-bridge all-together short-fuse send-a-few clean-sweep two-birds hot-floor hot-and-cold ' +
+      'stepping-stones defused fire-escape boiling-point after-you in-the-way dead-bolt knock-on red-and-blue ' +
+      'middleman paint-job swap-sides sorting-office strict-order bounce-house bumper-to-bumper pinball ' +
+      'dodgems side-step moving-floor taking-turns bomb-disposal odd-and-even musical-chairs over-there ' +
+      'inside-job hot-line special-delivery two-doors crossing-over shortcut revolving-door change-here ' +
+      'grand-central relay-race domino-day round-the-houses crossfire perfect-storm clockwork tug-of-war ' +
+      'rush-hour cats-cradle last-drop';
     expect(levels.map(({ id }) => id)).toEqual(expect.arrayContaining(released.split(' ')));
   });
 

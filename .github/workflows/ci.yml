@@ -28,7 +28,7 @@ jobs:
     strategy:
       # Every level is played in real time, so the tests are shared out over a few machines.
       matrix:
-        part: [1, 2, 3]
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -37,7 +37,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - run: npm run test:e2e -- --shard=${{ matrix.part }}/3
+      - run: npm run test:e2e -- --shard=${{ matrix.part }}/4
       - uses: actions/upload-pages-artifact@v5
         if: matrix.part == 1 && github.event_name == 'push' && github.ref == 'refs/heads/main'
         with:
@@ -50,7 +50,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2]
+        part: [1, 2, 3]
     env:
       BROWSER: firefox
     steps:
@@ -62,7 +62,7 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps firefox
       - run: npm run build
-      - run: npm run test:e2e -- --shard=${{ matrix.part }}/2
+      - run: npm run test:e2e -- --shard=${{ matrix.part }}/3
 
   publish:
     needs: [check, build]

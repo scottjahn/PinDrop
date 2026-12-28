@@ -13,4 +13,6 @@ export const GROUPS = [
   'Bumpers and platforms',
   'Portals',
   'All at once',
+  'Lifts and pushers',
+  'Contraptions',
 ] as const;

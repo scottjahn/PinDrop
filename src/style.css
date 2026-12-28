@@ -74,7 +74,8 @@ h1 {
 }
 
 footer {
-  min-height: 24px;
+  /* Room for the Update button, so that nothing moves when it appears. */
+  min-height: 48px;
   margin-top: auto;
   white-space: nowrap;
   color: var(--muted);
@@ -278,7 +279,7 @@ dialog::before {
 #home img {
   /* On a short screen the picture gives way first. */
   width: auto;
-  height: clamp(64px, 100vh - 460px, 220px);
+  height: clamp(64px, 100vh - 484px, 220px);
 }
 
 #home h1 svg {

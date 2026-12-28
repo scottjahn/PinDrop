@@ -73,6 +73,21 @@ test('offers a new version, and switches only when asked', async ({ page }) => {
   }
 });
 
+test('the only version there is, is not offered as a new one', async ({ page }) => {
+  // As in Firefox, which can take a moment to start it on a first visit.
+  await page.addInitScript(() => {
+    const all = ServiceWorkerRegistration.prototype;
+    Object.defineProperty(all, 'waiting', Object.getOwnPropertyDescriptor(all, 'active')!);
+    Object.defineProperty(all, 'active', { get: () => null });
+  });
+  await page.goto('./');
+  await expect(page.getByRole('status')).toHaveText('Offline ready');
+  await page.reload();
+  await expect(page.getByRole('status')).toHaveText('Offline ready');
+  await page.waitForTimeout(700);
+  await expect(page.locator('#update')).toBeHidden();
+});
+
 test('Chrome accepts it as an installable app', async ({ baseURL, channel }) => {
   // Chrome refuses to install from a private window, which is what tests normally use.
   const profile = await mkdtemp(join(tmpdir(), 'pindrop-'));

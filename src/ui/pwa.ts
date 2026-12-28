@@ -11,7 +11,10 @@ const AFTER_TAP = 500;
 export function startPwa(status: HTMLElement, updateButton: HTMLButtonElement): void {
   const applyUpdate = registerSW({
     onNeedRefresh() {
-      updateButton.hidden = false;
+      void navigator.serviceWorker.getRegistration().then((registration) => {
+        // On a first visit, Firefox can show the only version there is as waiting for a moment.
+        if (registration?.waiting && registration.active) updateButton.hidden = false;
+      });
     },
     onRegisteredSW(_url, registration) {
       // An installed app is resumed far more often than it is started, so check on resume too.

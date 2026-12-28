@@ -10,7 +10,7 @@ A "pull the pin" physics puzzle. Pins hold back piles of balls: pull them in the
   <img src="public/screenshots/phone-2.jpg" width="240" alt="The list of levels, in groups of ten">
 </p>
 
-- Sixty levels in six groups, with bombs, lava, locked pins, two colours, bumpers, moving platforms and portals
+- Eighty levels in eight groups, with bombs, lava, locked pins, two colours, bumpers, moving platforms and portals
 - No ads, purchases, accounts or tracking. Every level and every hint is free
 - Works without a connection once it has been opened, and keeps your progress on your device
 
