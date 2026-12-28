@@ -96,14 +96,14 @@ Add these one at a time, each with its rules, tests, editor support and two or t
 2. **Hazards**: lava or spikes that destroy balls
 3. **Blocked pins**: one pin stops another from sliding out
 4. **Two cups, two colours**: each cup accepts only its own
-5. **Bumpers and moving platforms**
+5. **Bumpers and moving platforms**: a platform moves each time a pin is pulled, not on a clock, so that waiting always works
 6. **Portals**
 
 **Done when:** each one is understandable from its first teaching level alone. Any that is not fun gets cut, and the first four are enough for 1.0.
 
 ### M5. The game around the levels (medium)
 
-- Home screen, level select, pause, settings (sound, vibration, reduced motion)
+- Home screen, level select, pause, settings (vibration, reduced motion; the sound setting comes with the sound in M6)
 - Saved progress and best result per level, plus reset
 - Free hints that show the solver's next pull
 - Phone behaviour: the Android back button goes back instead of closing the game, the game pauses when you leave it, and notches and gesture bars are respected

@@ -6,6 +6,8 @@
   --green: #7ed08a;
   --red: #ff6b5e;
   --blue: #57c7e3;
+  --panel: #1b3a44;
+  --panel-light: #2f5a66;
   color-scheme: dark;
 }
 
@@ -52,6 +54,11 @@ header {
   min-height: 48px;
 }
 
+.screen > header {
+  justify-content: flex-start;
+  padding: 0;
+}
+
 h1 {
   font-size: clamp(1.125rem, 6vw, 1.5rem);
   white-space: nowrap;
@@ -60,9 +67,21 @@ h1 {
 
 footer {
   min-height: 24px;
+  margin-top: auto;
   white-space: nowrap;
   color: var(--muted);
   font-size: 0.875rem;
+}
+
+#heading {
+  display: grid;
+  justify-items: center;
+  min-width: 0;
+}
+
+#title {
+  font-size: 0.9375rem;
+  line-height: 1.2;
 }
 
 #counts,
@@ -76,7 +95,8 @@ footer {
   flex-wrap: wrap;
   justify-content: center;
   gap: 0 12px;
-  font-size: 1.25rem;
+  font-size: 1.125rem;
+  line-height: 1.25;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -143,16 +163,228 @@ footer {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  #result {
-    animation: none;
+.less-motion * {
+  animation: none !important;
+  transition: none !important;
+}
+
+/* A message over the board, so that the board keeps its size. */
+#tip {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  translate: -50% 0;
+  width: max-content;
+  max-width: 92%;
+  padding: 10px 16px;
+  border-radius: 16px;
+  background: var(--cream);
+  color: var(--ink);
+  font-weight: 700;
+  text-align: center;
+  pointer-events: none;
+}
+
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* --- Screens around the game --- */
+
+.screen {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  max-width: 480px;
+  min-height: 0;
+  margin-inline: auto;
+  /* Leaves room for the outline of whatever has the focus. */
+  padding: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+#home {
+  align-items: center;
+  text-align: center;
+}
+
+/* Centres everything, and still scrolls from the top when there is no room. */
+#home::before,
+#home::after {
+  content: '';
+  margin-block: auto;
+}
+
+#home h1 {
+  font-size: 2.5rem;
+}
+
+#home img {
+  border-radius: 28px;
+}
+
+#home nav {
+  display: grid;
+  gap: 12px;
+  width: min(260px, 100%);
+  margin-block: 12px;
+}
+
+#progress {
+  color: var(--muted);
+}
+
+#level-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+  gap: 10px;
+  padding: 0;
+  list-style: none;
+}
+
+#level-list a {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  height: 72px;
+  border-radius: 18px;
+  background: var(--panel);
+  color: var(--cream);
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.1;
+  text-decoration: none;
+}
+
+#level-list a[data-done] {
+  background: var(--panel-light);
+}
+
+#level-list a[aria-current] {
+  background: var(--brass);
+  color: var(--ink);
+}
+
+#level-list small {
+  color: var(--green);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+#level-list a[aria-current] small {
+  color: inherit;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 56px;
+  padding-inline: 16px;
+  border-radius: 16px;
+  background: var(--panel);
+  color: var(--cream);
+  font-weight: 700;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.row input {
+  flex: none;
+  appearance: none;
+  width: 52px;
+  height: 30px;
+  padding: 4px;
+  border-radius: 15px;
+  background: var(--muted);
+  cursor: inherit;
+}
+
+.row input::before {
+  content: '';
+  display: block;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--ink);
+  transition: translate 0.12s;
+}
+
+.row input:checked {
+  background: var(--green);
+}
+
+.row input:checked::before {
+  translate: 22px 0;
+}
+
+#keys {
+  display: grid;
+  gap: 8px;
+  padding: 8px 16px;
+}
+
+#keys h2 {
+  font-size: 1rem;
+}
+
+#keys dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 16px;
+  color: var(--muted);
+}
+
+#keys dt {
+  color: var(--cream);
+}
+
+#keys dd {
+  margin: 0;
+}
+
+/* Without a mouse there is most likely no keyboard either. */
+@media not all and (any-hover: hover) {
+  #keys {
+    display: none;
   }
 }
 
-a {
-  color: inherit;
-  padding-block: 12px;
-  margin-block: -12px;
+dialog {
+  width: min(300px, calc(100% - 32px));
+  margin: auto;
+  padding: 20px;
+  border: 0;
+  border-radius: 20px;
+  background: var(--cream);
+  color: var(--ink);
+  text-align: center;
+}
+
+dialog[open] {
+  display: grid;
+  gap: 12px;
+  animation: arrive 0.18s ease-out;
+}
+
+dialog::backdrop {
+  background: #0b1a1fb3;
+}
+
+dialog h2 {
+  font-size: 1.25rem;
+}
+
+dialog button:focus-visible {
+  outline-color: var(--ink);
 }
 
 #board {
@@ -163,7 +395,8 @@ a {
   touch-action: none;
 }
 
-button {
+button,
+.button {
   min-height: 48px;
   padding-inline: 16px;
   border: 0;
@@ -175,9 +408,43 @@ button {
   cursor: pointer;
 }
 
+.button {
+  display: grid;
+  place-items: center;
+  text-decoration: none;
+}
+
+.quiet {
+  background: var(--panel-light);
+  color: var(--cream);
+}
+
+button.row {
+  display: flex;
+  min-height: 56px;
+  padding-inline: 16px;
+  border-radius: 16px;
+  background: var(--panel);
+  color: var(--cream);
+}
+
+@media (hover: hover) {
+  button:not(:disabled):hover,
+  .button:hover,
+  .row:hover,
+  #level-list a:hover {
+    filter: brightness(1.12);
+  }
+}
+
+button[aria-busy] {
+  opacity: 0.6;
+}
+
 button.round {
   display: grid;
   place-items: center;
+  flex: none;
   width: 48px;
   padding: 0;
 }
@@ -186,6 +453,7 @@ button:disabled {
   opacity: 0.5;
 }
 
+a:focus-visible,
 button:focus-visible,
 input:focus-visible {
   outline: 3px solid var(--cream);
@@ -194,8 +462,12 @@ input:focus-visible {
 
 /* Element rules above set a display, which would otherwise win over these. */
 [hidden],
-body:not([data-screen='game']) [data-on='game'],
-body:not([data-screen='test']) [data-on='test'] {
+body[data-screen='loading'] [data-on]:not([data-on~='loading']),
+body[data-screen='home'] [data-on]:not([data-on~='home']),
+body[data-screen='levels'] [data-on]:not([data-on~='levels']),
+body[data-screen='settings'] [data-on]:not([data-on~='settings']),
+body[data-screen='game'] [data-on]:not([data-on~='game']),
+body[data-screen='test'] [data-on]:not([data-on~='test']) {
   display: none !important;
 }
 

@@ -22,11 +22,11 @@ LEVELS.forEach((level, i) => {
     const last = i === LEVELS.length - 1;
     const timeout = ((end - pullTicks.at(-1)!) / 60) * 1000 + 5000;
     await expect(page.getByRole('heading', { level: 2 })).toHaveText(
-      last ? 'You finished them all!' : 'You did it!',
+      last ? 'That was the last one!' : 'You did it!',
       { timeout },
     );
-    await page.getByRole('button', { name: last ? 'Play from the start' : 'Next level' }).click();
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Level ${last ? 1 : i + 2}`);
+    await page.getByRole('button', { name: last ? 'All levels' : 'Next level' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(last ? 'Levels' : `Level ${i + 2}`);
     await expect(page.locator('#result')).toBeHidden();
   });
 });
@@ -77,13 +77,4 @@ test('a ball in the cup of the other colour loses', async ({ page }) => {
   await page.waitForTimeout(700);
   await tapPin(page, LEVELS[16]!.pins[1]!);
   await expect(page.locator('#result-text')).toContainText('other colour');
-});
-
-test('the physics test and the game link to each other', async ({ page }) => {
-  await page.goto('./#4');
-  await page.getByRole('link', { name: 'Physics test' }).click();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Physics');
-  await expect(page.locator('#stats')).toContainText('fps');
-  await page.getByRole('link', { name: 'Back to the game' }).click();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Level 1');
 });

@@ -1,7 +1,7 @@
 import { makeTestBoard } from '../levels/testBoard.ts';
 import { PHONE_TEST, pullOnTime } from '../levels/phoneTest.ts';
 import { Simulation } from '../sim/simulation.ts';
-import { find, showScreen } from './dom.ts';
+import { find, isOn, onClick, showScreen } from './dom.ts';
 import type { FrameReport } from './frameMeter.ts';
 import type { Playable, Stage } from './stage.ts';
 import { buildTuningPanel, DEFAULT_SETTINGS, type TestSettings } from './tuningPanel.ts';
@@ -34,13 +34,13 @@ export class Playground implements Playable {
       this.#restart({ ...DEFAULT_SETTINGS, ballCount: PHONE_TEST.ballCount });
       this.#setTesting(true);
     });
-    find('restart', HTMLButtonElement).addEventListener('click', () => {
-      if (document.body.dataset.screen !== 'test') return;
+    onClick('restart', () => {
+      if (!isOn('test')) return;
       if (this.#testing) this.#endTest('Test stopped.');
       this.#restart(this.#settings);
     });
     document.addEventListener('visibilitychange', () => {
-      if (this.#testing && document.hidden) {
+      if (this.#testing && document.hidden && isOn('test')) {
         this.#endTest('Test stopped because the game was in the background. Run it again.');
       }
     });
@@ -49,7 +49,6 @@ export class Playground implements Playable {
   open(): void {
     showScreen('test');
     find('title', HTMLElement).textContent = 'Physics';
-    find('hint', HTMLElement).hidden = true;
     this.#setTesting(false);
     this.#restart(this.#settings);
   }

@@ -30,7 +30,7 @@ export default defineConfig({
     },
     {
       name: 'desktop',
-      testMatch: ['layout.spec.ts', 'editor.spec.ts'],
+      testMatch: ['layout.spec.ts', 'editor.spec.ts', 'menus.spec.ts'],
       use: { viewport: { width: 1366, height: 768 } },
     },
   ],

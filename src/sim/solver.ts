@@ -24,37 +24,52 @@ export interface Solution {
 /** Enough to try every order of six pins. */
 const MAX_ENDINGS = 1000;
 
+/** Ticks to run before letting the caller do something else. */
+const TICKS_PER_SLICE = 20;
+
 /**
- * Tries every pull order from where a round stands now, letting the balls settle before each
- * pull. It works from saved states, so orders that start the same way share that part of the
- * work. The round itself is not changed.
+ * Plays a round on in every possible way, letting the balls settle before each pull. It works from
+ * saved states, so orders that start the same way share that part of the work. It takes over the
+ * round, and frees it. Gives each ending as it finds it, and nothing now and then in between, so
+ * that a caller can spread the work out or stop early.
  */
+export function* playOut(
+  round: Round,
+  pulled: readonly number[] = [],
+  pullTicks: readonly number[] = [],
+): Generator<Ending | undefined, void> {
+  try {
+    while (round.outcome === 'playing' && !round.settled) {
+      round.step();
+      if (round.sim.tick % TICKS_PER_SLICE === 0) yield undefined;
+    }
+    const { choices } = round;
+    if (round.outcome !== 'playing' || choices.length === 0) {
+      yield { pulled, pullTicks, outcome: round.outcome, inCups: round.inCups, ticks: round.sim.tick };
+      return;
+    }
+    for (const pin of choices) {
+      const next = round.fork();
+      next.pull(pin);
+      next.step();
+      yield* playOut(next, [...pulled, pin], [...pullTicks, round.sim.tick]);
+    }
+  } finally {
+    round.sim.free();
+  }
+}
+
+/** Tries every pull order from where a round stands now. The round itself is not changed. */
 export function solve(round: Round, maxEndings = MAX_ENDINGS): Solution {
   const endings: Ending[] = [];
   let complete = true;
-
-  /** Takes over `state`, and frees it. */
-  function explore(state: Round, pulled: readonly number[], pullTicks: readonly number[]): void {
-    while (state.outcome === 'playing' && !state.settled) state.step();
-    const { choices } = state;
-    if (state.outcome !== 'playing' || choices.length === 0) {
-      endings.push({ pulled, pullTicks, outcome: state.outcome, inCups: state.inCups, ticks: state.sim.tick });
-    } else {
-      for (const pin of choices) {
-        if (endings.length >= maxEndings) {
-          complete = false;
-          break;
-        }
-        const next = state.fork();
-        next.pull(pin);
-        next.step();
-        explore(next, [...pulled, pin], [...pullTicks, state.sim.tick]);
-      }
+  for (const ending of playOut(round.fork())) {
+    if (endings.length >= maxEndings) {
+      complete = false;
+      break;
     }
-    state.sim.free();
+    if (ending) endings.push(ending);
   }
-
-  explore(round.fork(), [], []);
   const wins = endings.filter(({ outcome }) => outcome === 'won');
   const shortest = wins.reduce<Ending | undefined>(
     (best, win) => (best && best.pulled.length <= win.pulled.length ? best : win),

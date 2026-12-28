@@ -18,7 +18,7 @@ test('a tap pulls the pin under it, and only that one', async ({ page }) => {
   expect(await ringInPlace(page, pins[0]!)).toBe(true);
   expect(await ringInPlace(page, pins[2]!)).toBe(true);
 
-  await page.getByRole('button', { name: 'Restart' }).click();
+  await page.getByRole('button', { name: 'Start again' }).click();
   await expect.poll(() => ringInPlace(page, pins[1]!)).toBe(true);
 });
 

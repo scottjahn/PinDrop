@@ -17,6 +17,8 @@ export interface Playable {
   readonly acceptsPulls: boolean;
   /** A ball to point out, or -1. */
   readonly markedBall: number;
+  /** A pin to suggest, or -1. */
+  readonly hintPin?: number;
   /** Runs after each frame is drawn. */
   afterFrame(): void;
 }
@@ -24,10 +26,16 @@ export interface Playable {
 /** How long a pin that is blocked shakes, and how far, in board units. */
 const SHAKE_MS = 320;
 const SHAKE_REACH = 0.14;
+/** How long the mark on a suggested pin takes to grow and shrink. */
+const PULSE_MS = 1100;
 
 /** The board on the page. It runs, draws and passes touches to one Playable at a time. */
 export class Stage {
   readonly meter = new FrameMeter();
+  /** Leaves out movement that is only for looks. */
+  lessMotion = false;
+  /** The pin chosen with the keyboard, or -1. */
+  chosenPin = -1;
   readonly #renderer: Renderer;
   readonly #input: PinInput;
   #clock = new FixedClock();
@@ -35,6 +43,8 @@ export class Stage {
   /** Kept apart from `#playing`, which may already have moved on to its next simulation. */
   #sim: Simulation | undefined;
   #lastFrame = 0;
+  /** The next frame, while the board is running. */
+  #nextFrame: number | undefined;
   #stuck: { pin: number; blocker: number; since: number } | undefined;
 
   constructor() {
@@ -68,15 +78,55 @@ export class Stage {
   play(next: Playable): void {
     this.#input.release();
     this.#stuck = undefined;
+    this.chosenPin = -1;
     const old = this.#sim;
     this.#playing = next;
     this.#sim = next.sim;
     old?.free();
     this.#clock = new FixedClock();
     this.meter.take();
-    if (old) return;
+    this.resume();
+  }
+
+  /** Freezes the board until `resume`. */
+  pause(): void {
+    if (this.#nextFrame !== undefined) cancelAnimationFrame(this.#nextFrame);
+    this.#nextFrame = undefined;
+    this.#input.release();
+  }
+
+  resume(): void {
+    if (this.#nextFrame !== undefined || !this.#playing) return;
     this.#lastFrame = performance.now();
-    requestAnimationFrame(this.#frame);
+    this.#nextFrame = requestAnimationFrame(this.#frame);
+  }
+
+  /** Moves the keyboard's choice to the next pin that is still in place, or with -1 the one before. */
+  choosePin(step: 1 | -1): void {
+    const { pins } = this.#playing!.sim;
+    const order = this.#readingOrder().filter((pin) => !pins[pin]!.pulled);
+    const at = order.indexOf(this.chosenPin);
+    const next = at === -1 ? (step === 1 ? 0 : -1) : (at + step) % order.length;
+    this.chosenPin = order.at(next) ?? -1;
+  }
+
+  /** Pulls the pin chosen with the keyboard. */
+  pullChosen(): void {
+    if (this.chosenPin === -1 || !this.#playing?.acceptsPulls) return;
+    const pin = this.chosenPin;
+    this.#pull(pin);
+    if (this.#playing.sim.pins[pin]!.pulled) this.chosenPin = -1;
+  }
+
+  /** Where a pin comes when they are read like text, starting from 0. */
+  placeOf(pin: number): number {
+    return this.#readingOrder().indexOf(pin);
+  }
+
+  #readingOrder(): number[] {
+    const { pins } = this.#playing!.sim;
+    const rings = pins.map(({ handle: [x, y] }, pin) => ({ x, y, pin }));
+    return rings.toSorted((a, b) => a.y - b.y || a.x - b.x).map(({ pin }) => pin);
   }
 
   #frame = (now: number): void => {
@@ -87,8 +137,9 @@ export class Stage {
     const stepped = performance.now();
     this.#draw();
     this.meter.add(elapsed, stepped - start, performance.now() - stepped);
+    // Before anything below can pause the board.
+    this.#nextFrame = requestAnimationFrame(this.#frame);
     this.#playing?.afterFrame();
-    requestAnimationFrame(this.#frame);
   };
 
   #pull(pin: number): void {
@@ -99,8 +150,16 @@ export class Stage {
 
   #draw(): void {
     if (!this.#playing) return;
-    const { sim, markedBall } = this.#playing;
-    this.#renderer.draw(sim, this.#clock.blend, { pin: this.#input.pressed, ball: markedBall, stuck: this.#shake() });
+    const { sim, markedBall, hintPin = -1 } = this.#playing;
+    this.#renderer.draw(sim, this.#clock.blend, {
+      pin: this.#input.pressed === -1 ? this.#input.hovered : this.#input.pressed,
+      ball: markedBall,
+      stuck: this.#shake(),
+      chosen: this.chosenPin,
+      hint: hintPin,
+      pulse: this.lessMotion ? 1 : (1 - Math.cos((performance.now() / PULSE_MS) * Math.PI * 2)) / 2,
+      lessMotion: this.lessMotion,
+    });
   }
 
   /** Where a pin that will not move is in its shake. */
@@ -108,6 +167,7 @@ export class Stage {
     if (!this.#stuck) return undefined;
     const age = (performance.now() - this.#stuck.since) / SHAKE_MS;
     if (age >= 1) this.#stuck = undefined;
-    return this.#stuck && { ...this.#stuck, offset: Math.abs(Math.sin(age * Math.PI * 3)) * (1 - age) * SHAKE_REACH };
+    const reach = this.lessMotion ? 0 : SHAKE_REACH;
+    return this.#stuck && { ...this.#stuck, offset: Math.abs(Math.sin(age * Math.PI * 3)) * (1 - age) * reach };
   }
 }

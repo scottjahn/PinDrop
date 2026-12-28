@@ -44,6 +44,8 @@ interface PinInputOptions {
 export class PinInput {
   /** The pin being pressed, or -1. */
   pressed = -1;
+  /** The pin under the mouse, or -1. */
+  hovered = -1;
   readonly #options: PinInputOptions;
   #pointer = -1;
   #start: Point = [0, 0];
@@ -55,10 +57,12 @@ export class PinInput {
     canvas.addEventListener('pointermove', this.#move);
     canvas.addEventListener('pointerup', this.#up);
     canvas.addEventListener('pointercancel', this.#cancel);
+    canvas.addEventListener('pointerleave', () => this.#hover(-1));
   }
 
   /** Forgets the current press. */
   release(): void {
+    this.#hover(-1);
     this.pressed = -1;
     this.#pointer = -1;
   }
@@ -73,7 +77,16 @@ export class PinInput {
     canvas.setPointerCapture(event.pointerId);
   };
 
+  #hover(pin: number): void {
+    this.hovered = pin;
+    this.#options.canvas.style.cursor = pin === -1 ? '' : 'pointer';
+  }
+
   #move = (event: PointerEvent): void => {
+    if (event.pointerType === 'mouse' && this.pressed === -1) {
+      const { pins, toBoard, scale } = this.#options;
+      this.#hover(pickPin(pins(), toBoard(event.offsetX, event.offsetY), REACH / scale()));
+    }
     if (event.pointerId !== this.#pointer) return;
     const { direction } = this.#options.pins()[this.pressed]!;
     const [x, y] = this.#moved(event);

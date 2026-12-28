@@ -19,8 +19,10 @@ test('opens with the server gone', async ({ page }) => {
   await expect(fetch(url)).rejects.toThrow();
 
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Level 1' })).toBeVisible();
   await expect(page.getByRole('status')).toHaveText('Offline ready');
+  await page.getByRole('link', { name: 'Play', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Level 1' })).toBeVisible();
+  await page.waitForTimeout(200);
   const drawn = await page.evaluate(() => {
     const canvas = document.querySelector('canvas')!;
     return canvas.getContext('2d')!.getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data[3];

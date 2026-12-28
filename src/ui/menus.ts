@@ -1,0 +1,124 @@
+import { LEVELS } from '../levels/levels.ts';
+import { find, isOn, onClick, showScreen } from './dom.ts';
+import { moveFocus } from './menuKeys.ts';
+import { nextLevel, type Save } from './save.ts';
+
+export type Menu = 'home' | 'levels' | 'settings';
+
+interface MenuOptions {
+  readonly save: Save;
+  readonly back: () => void;
+  /** Runs when a setting has changed. */
+  readonly onSettings: () => void;
+}
+
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+
+/** Whether to leave out movement that is only for looks. The device decides until the player does. */
+export function wantsLessMotion(save: Save): boolean {
+  return save.settings.lessMotion ?? reducedMotion.matches;
+}
+
+/** Only phones and tablets can vibrate, though some computers claim to. */
+export function canVibrate(): boolean {
+  return 'vibrate' in navigator && matchMedia('(pointer: coarse)').matches;
+}
+
+/** The screens around the levels: home, the list of levels, and settings. */
+export class Menus {
+  readonly #options: MenuOptions;
+  readonly #play = find('play', HTMLAnchorElement);
+  readonly #progress = find('progress', HTMLElement);
+  readonly #list = find('level-list', HTMLOListElement);
+  readonly #vibration = find('vibration', HTMLInputElement);
+  readonly #lessMotion = find('less-motion', HTMLInputElement);
+  readonly #eraseCheck = find('erase-check', HTMLDialogElement);
+
+  constructor(options: MenuOptions) {
+    this.#options = options;
+    const { save, back, onSettings } = options;
+    document.querySelectorAll('button.back').forEach((button) => button.addEventListener('click', back));
+
+    find('vibration-row', HTMLElement).hidden = !canVibrate();
+    this.#vibration.addEventListener('change', () => {
+      save.change({ vibration: this.#vibration.checked });
+      onSettings();
+    });
+    this.#lessMotion.addEventListener('change', () => {
+      save.change({ lessMotion: this.#lessMotion.checked });
+      onSettings();
+    });
+    reducedMotion.addEventListener('change', () => {
+      this.refresh();
+      onSettings();
+    });
+
+    onClick('erase', () => this.#eraseCheck.showModal());
+    onClick('erase-no', () => this.#eraseCheck.close());
+    onClick('erase-yes', () => {
+      save.erase();
+      this.#eraseCheck.close();
+      this.refresh();
+    });
+    addEventListener('keydown', this.#onKey);
+  }
+
+  open(menu: Menu): void {
+    const first = !document.body.dataset.screen || document.body.dataset.screen === 'loading';
+    showScreen(menu);
+    this.refresh();
+    // Gives the keyboard somewhere to start. Not on arrival, when nobody has pressed anything yet.
+    if (first) return;
+    if (menu === 'home') this.#play.focus();
+    if (menu === 'levels') this.#list.querySelector<HTMLElement>('[aria-current]')?.focus();
+    if (menu === 'settings') find('settings', HTMLElement).querySelector<HTMLElement>('.back')?.focus();
+  }
+
+  /** Brings everything up to date with what is saved. */
+  refresh(): void {
+    const { save } = this.#options;
+    const next = nextLevel(save, LEVELS);
+    const done = LEVELS.filter(({ id }) => save.best(id) !== undefined).length;
+    const finished = done === LEVELS.length;
+
+    this.#play.href = `#${next + 1}`;
+    this.#play.textContent = finished ? 'Play again' : done === 0 && next === 0 ? 'Play' : `Play level ${next + 1}`;
+    this.#progress.textContent = done === 0 ? '' : finished ? `All ${done} levels done` : `${done} of ${LEVELS.length} levels done`;
+    this.#vibration.checked = save.settings.vibration;
+    this.#lessMotion.checked = wantsLessMotion(save);
+    find('erase', HTMLButtonElement).disabled = done === 0;
+    this.#list.replaceChildren(...LEVELS.map((_, i) => this.#levelTile(i, i === next)));
+  }
+
+  #levelTile(index: number, isNext: boolean): HTMLLIElement {
+    const { id, name } = LEVELS[index]!;
+    const best = this.#options.save.best(id);
+    const link = document.createElement('a');
+    link.href = `#${index + 1}`;
+    link.title = name;
+    link.textContent = String(index + 1);
+    link.setAttribute(
+      'aria-label',
+      `Level ${index + 1}, ${name}${best === undefined ? '' : `, done, best ${best} balls`}`,
+    );
+    if (isNext) link.setAttribute('aria-current', 'true');
+    const score = document.createElement('small');
+    if (best !== undefined) {
+      link.dataset.done = '';
+      score.textContent = `✓ ${best}`;
+    }
+    link.append(score);
+    const item = document.createElement('li');
+    item.append(link);
+    return item;
+  }
+
+  #onKey = (event: KeyboardEvent): void => {
+    const dialog = document.querySelector('dialog[open]');
+    if (dialog) return moveFocus(event, dialog);
+    const menu = (['home', 'levels', 'settings'] as const).find(isOn);
+    if (!menu) return;
+    if (event.key === 'Escape' && menu !== 'home') this.#options.back();
+    else moveFocus(event, find(menu, HTMLElement));
+  };
+}
